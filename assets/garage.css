@@ -37,7 +37,7 @@ h1 { font-size: clamp(1.35rem, 3vw, 1.8rem); line-height: 1.05; letter-spacing: 
 .hangar { position: relative; overflow: hidden; border: 1px solid #3c4868; border-radius: 15px; background: #151934; box-shadow: 0 22px 70px #07091690; }
 canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
 .telemetry { position: absolute; inset: 14px 14px auto; display: flex; pointer-events: none; gap: 6px; }
-.telemetry > div { display: grid; gap: 3px; min-width: 104px; padding: 8px 10px; border: 1px solid #61719a60; border-radius: 7px; background: #111525db; }
+.telemetry > div { display: grid; gap: 3px; min-width: 86px; padding: 8px 9px; border: 1px solid #61719a60; border-radius: 7px; background: #111525db; }
 .telemetry span, .round { color: #bfc8e0; font: 10px var(--mono); text-transform: uppercase; letter-spacing: .12em; }
 .telemetry strong { font: 700 16px/1.1 var(--mono); }
 .telemetry strong[data-danger="true"] { color: var(--danger); }
@@ -94,6 +94,18 @@ a.utility { text-decoration: none; }
 #crew-name { width: 100%; font: inherit; }
 #lobby-status { margin-top: 8px; color: var(--danger); font-size: .8rem; }
 #lobby-status:empty { display: none; }
+.conditions { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.conditions-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.conditions-heading h2 { font-size: 1rem; }
+#conditions-note { color: var(--muted); font-size: .76rem; }
+.condition-fields { display: grid; grid-template-columns: minmax(140px, 1.5fr) repeat(2, minmax(96px, 1fr)) auto; gap: 8px 13px; align-items: end; }
+.condition-fields label { display: grid; gap: 5px; color: var(--muted); font-size: .78rem; }
+.condition-fields label span { display: flex; gap: 7px; justify-content: space-between; }
+.condition-fields output, #condition-bonus { color: var(--accent); font: .78rem var(--mono); white-space: nowrap; }
+.condition-fields select { min-width: 0; height: 35px; border: 1px solid #596275; border-radius: 6px; background: #111525; padding: 4px 6px; color: var(--text); font: inherit; }
+.condition-fields input[type="range"] { width: 100%; height: 35px; margin: 0; accent-color: var(--accent); }
+.conditions-submit { display: flex; align-items: center; gap: 8px; }
+.score-entry small { display: block; color: var(--muted); font-size: .67rem; overflow-wrap: anywhere; }
 .cockpit { margin-top: 16px; }
 .section-line { margin-bottom: 10px; }
 .section-line h2 { font-size: 1.05rem; letter-spacing: -.02em; }
@@ -124,9 +136,12 @@ kbd { border: 1px solid #596275; border-radius: 4px; padding: 3px 4px; font: 10p
   .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .title-grid { grid-template-columns: 1fr; }
   .hangar canvas { aspect-ratio: auto; min-height: 320px; object-fit: fill; }
-  .telemetry { inset: 8px 8px auto; }
-  .telemetry > div { min-width: 0; flex: 1; padding: 6px; }
+  .telemetry { inset: 8px 8px auto; flex-wrap: wrap; }
+  .telemetry > div { min-width: 0; flex: 0 1 calc((100% - 18px) / 4); padding: 6px; }
   .telemetry strong { font-size: 13px; }
+  .condition-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .height-option, .conditions-submit { grid-column: 1 / -1; }
+  .conditions-submit { justify-content: space-between; }
 }
 @media (max-width: 460px) {
   .top { flex-wrap: wrap; }

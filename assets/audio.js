@@ -1,5 +1,8 @@
+import { GarageMusic } from './music.js';
+
 export class GarageAudio {
   enabled = true;
+  track = 'title';
 
   unlock() {
     if (!this.enabled) return;
@@ -10,6 +13,7 @@ export class GarageAudio {
       this.output = this.context.createGain();
       this.output.gain.value = 0.38;
       this.output.connect(this.context.destination);
+      this.music = new GarageMusic(this.context, this.output);
 
       const buffer = this.context.createBuffer(1, this.context.sampleRate * 2, this.context.sampleRate);
       const samples = buffer.getChannelData(0);
@@ -36,14 +40,21 @@ export class GarageAudio {
       motor.start();
     }
     this.context.resume().catch(() => {});
+    this.music.setTrack(this.track);
   }
 
   setEnabled(enabled) {
     this.enabled = enabled;
     if (enabled) this.unlock();
+    else this.music?.setTrack(null);
     if (this.output) {
       this.output.gain.setTargetAtTime(enabled ? 0.38 : 0, this.context.currentTime, 0.04);
     }
+  }
+
+  setMusic(track) {
+    this.track = track;
+    if (this.enabled) this.music?.setTrack(track);
   }
 
   engines(active) {

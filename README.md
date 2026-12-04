@@ -19,6 +19,20 @@ computer's LAN address. The room leader starts each flight with a shared
 three-second countdown. Control rotation keeps the same leader. If the
 leader leaves, the next occupied seat takes over.
 
+## Flight conditions
+
+The leader can apply new conditions between flights. The drop height ranges
+from 360 to 1,260 m. The camera follows the lander down to the pad, with an
+altitude readout and a marker when the pad is below the screen.
+
+- Flat runway leaves the full pad rail open. Ridges and Crater add raised
+  slopes on either side and shorten the rail. Hitting a slope ends the flight.
+- Weather can be Off, a steady Crosswind, or shifting Gusts. Both wind modes
+  push and tilt the ship, and the wind indicator shows the current direction.
+
+
+## Controls
+
 | Hold | Quick Flight (1–4) | Full Crew (1–8) |
 | --- | --- | --- |
 | A or Left Arrow | Left jet | Left jet |
@@ -42,7 +56,8 @@ per control. Extra players spectate, and controls rotate between flights.
 
 Use **Enable sound** to hear the game while spectating. Launching the flight
 or using your first control also enables audio. Sound effects are synthesized
-in the browser, with a mute toggle in the header.
+in the browser. The sound toggle also controls the title screen’s lunar music
+and the darker track during countdown and flight.
 
 ## Landing scores
 
@@ -57,8 +72,13 @@ A successful landing earns 500 base points. The approach can earn up to
 | Low sideways speed | 60 |
 | Level ship | 50 |
 
-Each bonus decreases as its reading approaches the landing limit. The title
-screen ranks successful landings separately for Quick Flight and Full Crew.
+Each bonus decreases as its reading approaches the landing limit. A successful
+landing also earns 0.5 points per meter above the 360 m starting drop. Ridges
+add 100 points, Crater adds 200, Crosswind adds 80, and Gusts add 160. The
+highest possible score is 1,810.
+
+The title screen ranks successful landings separately for Quick Flight and
+Full Crew and shows the conditions for each score.
 Crashes score zero. The leaderboard lasts for the life of the Vectrune process.
 
 ## Smoke test
@@ -73,6 +93,8 @@ Set `VECTRUNE_BIN` to test a specific executable. The test starts its own
 server, tests simultaneous flights in separate rooms, and lands in both Quick
 Flight and Full Crew. It also checks leader permissions and handoff, the
 countdown, touchdown bounce, score reporting, reassignments, and spectators.
+It also verifies leader-only settings, wind force, rail limits, and a scored
+600 m landing over ridged terrain.
 
 ## Host behind a reverse proxy
 

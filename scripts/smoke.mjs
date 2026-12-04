@@ -45,6 +45,7 @@ async function join(code, mode = 'quick', name) {
       }
     }
     if (message.type === 'room_error') player.error = message.message;
+    if (message.type === 'settings_error') player.settingsError = message.message;
   });
   await until(() => player.id, 'WebSocket welcome');
   player.socket.send(JSON.stringify(code ? { kind: 'join', code } : { kind: 'create', mode, name }));
@@ -64,6 +65,16 @@ async function join(code, mode = 'quick', name) {
 function leave(player) {
   clearInterval(player.pulse);
   player.socket.close();
+}
+
+async function setConditions(player, height, terrain, weather) {
+  player.settingsError = undefined;
+  player.socket.send(JSON.stringify({ kind: 'settings', height, terrain, weather }));
+  await until(() => {
+    if (player.settingsError) throw new Error(player.settingsError);
+    const settings = player.room.settings;
+    return settings.height === height && settings.terrain === terrain && settings.weather === weather;
+  }, 'server accepts flight conditions');
 }
 
 async function launch(player) {
@@ -101,7 +112,16 @@ try {
   await delay(500);
   assert.equal(other.room.phase, 'ready', 'non-leader cannot start the flight');
   otherWing.launch = false;
+  otherWing.socket.send(JSON.stringify({ kind: 'settings', height: 990, terrain: 'ridge', weather: 'gusts' }));
+  await until(() => otherWing.settingsError, 'only the leader can change flight conditions');
+  assert.equal(other.room.settings.height, 360);
+  await setConditions(other, 990, 'ridge', 'gusts');
+  assert.deepEqual(other.room.settings, { height: 990, terrain: 'ridge', weather: 'gusts', bonus: 575 });
+  assert.equal(other.room.ground - other.room.flight.y, 990);
+  assert.equal(first.room.settings.height, 360);
   await Promise.all([launch(first), launch(other)]);
+  await until(() => first.room.flight.vx - other.room.flight.vx > 2, 'wind alters horizontal flight');
+  await until(() => other.room.wind > -12, 'gust strength changes during flight');
   otherWing.buttons = { right: true };
   await until(() => other.room.active.right === 1 && other.room.flight.x > 386, 'second room flight');
   assert.equal(first.room.active.right, 0);
@@ -110,7 +130,13 @@ try {
   assert.deepEqual([...first.receivedCodes], [first.room.code]);
   assert.deepEqual([...other.receivedCodes], [other.room.code]);
   assert.deepEqual([...otherWing.receivedCodes], [other.room.code]);
-  console.log('PASS independent room codes, rosters, input, and simultaneous flights');
+  otherWing.buttons = { pad: true };
+  await until(() => other.room.pad_dir === 1, 'pad reverses at the ridge rail boundary');
+  assert.ok(other.room.pad >= other.room.terrain.rail_left);
+  other.socket.send(JSON.stringify({ kind: 'settings', height: 360, terrain: 'flat', weather: 'off' }));
+  await until(() => other.settingsError, 'flight conditions cannot change mid-round');
+  assert.equal(other.room.settings.height, 990);
+  console.log('PASS simultaneous rooms, leader-only conditions, wind force, and uneven-terrain rail');
   leave(other);
   await until(() => otherWing.room.leader === otherWing.id, 'leader handoff on disconnect');
   leave(otherWing);
@@ -167,12 +193,12 @@ try {
   await until(() => first.room.phase === 'touchdown' || first.room.phase === 'crashed', 'touchdown', 15000);
   assert.equal(first.room.phase, 'touchdown', first.room.reason);
   assert.ok(first.room.clock - first.room.start_at >= 8000, 'longer descent before touchdown');
-  await until(() => first.room.phase === 'touchdown' && first.room.flight.y < 449, 'visible gear bounce');
+  await until(() => first.room.phase === 'touchdown' && first.room.flight.y < first.room.ground - 2, 'visible gear bounce');
   await until(() => second.room.phase === 'landed', 'landing seen by second player');
   const quickScore = second.room.result.score;
   assert.ok(quickScore >= 500 && quickScore <= 1000);
   const afterQuick = await (await fetch(`${base}/scores`)).json();
-  assert.deepEqual(afterQuick, { quick: [{ name: 'Lunar Mechanics', players: 2, score: quickScore }], crew: [] });
+  assert.deepEqual(afterQuick, { quick: [{ name: 'Lunar Mechanics', players: 2, score: quickScore, height: 360, terrain: 'flat', weather: 'off' }], crew: [] });
   console.log('PASS solo, two-, three- and four-player controls, spectating, reassigning, crash and co-op landing');
   leave(first);
   leave(second);
@@ -216,7 +242,8 @@ try {
     press('pad_left');
     await until(() => captain.room.pad <= 487, 'crew moves pad left');
     release('pad_left');
-    await until(() => captain.room.flight.y >= 395, 'full crew approaches the pad', 14000);
+    const brakeAltitude = captain.room.settings.height > 360 ? 88 : 59;
+    await until(() => captain.room.ground - captain.room.flight.y <= brakeAltitude, 'full crew approaches the pad', 17000);
     press('brake');
   }
 
@@ -226,6 +253,8 @@ try {
   for (const player of fullCrew) player.buttons = {};
   assert.deepEqual(captain.room.crew, [...fullCrew.slice(1), captain].map((player) => player.id));
 
+  await setConditions(captain, 600, 'ridge', 'off');
+  assert.equal(captain.room.settings.bonus, 220);
   await launch(captain);
   await approach();
   press('gear');
@@ -233,11 +262,13 @@ try {
   assert.equal(captain.room.phase, 'landed', captain.room.reason);
   await until(() => visitor.room.phase === 'landed', 'landing seen by ninth player');
   const crewScore = visitor.room.result.score;
-  assert.ok(crewScore >= 500 && crewScore <= 1000);
+  assert.equal(visitor.room.result.bonus, 220);
+  assert.ok(crewScore >= 720 && crewScore <= 1220);
+  assert.ok(crewScore - visitor.room.result.bonus <= 1000);
   const finalScores = await (await fetch(`${base}/scores`)).json();
   assert.deepEqual(finalScores, {
     quick: afterQuick.quick,
-    crew: [{ name: 'Night Shift', players: 8, score: crewScore }],
+    crew: [{ name: 'Night Shift', players: 8, score: crewScore, height: 600, terrain: 'ridge', weather: 'off' }],
   });
   console.log('PASS leader-only starts and handoff, countdown, longer descent, gear bounce, and scores');
   console.log('PASS 1–8 balanced seats, eight simultaneous controls, directional pad, gear check, and full-crew landing');

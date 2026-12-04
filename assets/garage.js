@@ -29,6 +29,12 @@ let flightRequested = false;
 let retry;
 let copyTimer;
 let rosterSignature = '';
+let conditionsSignature = '';
+let conditionsDirty = false;
+let conditionsPending = false;
+const terrainNames = { flat: 'Flat runway', ridge: 'Ridges', crater: 'Crater' };
+const weatherNames = { off: 'Calm', crosswind: 'Crosswind', gusts: 'Gusts' };
+const meters = (distance) => `${Math.round(distance).toLocaleString()} m`;
 let inviteCode = new URL(location.href).searchParams.get('room') ?? '';
 let roomPending = false;
 element('room-code').value = inviteCode;
@@ -121,7 +127,7 @@ function renderRoster() {
   const canStart = ['ready', 'landed', 'crashed'].includes(room?.phase);
   const isLeader = Boolean(playerId && room?.leader === playerId && seatIndex >= 0);
   element('launch').hidden = !canStart || !isLeader;
-  element('launch').disabled = !canStart || !isLeader || flightRequested || socket?.readyState !== WebSocket.OPEN;
+  element('launch').disabled = !canStart || !isLeader || flightRequested || conditionsDirty || conditionsPending || socket?.readyState !== WebSocket.OPEN;
   element('leader-wait').hidden = !canStart || isLeader;
 }
 
@@ -140,6 +146,40 @@ function requestRoom(kind, code, mode, name) {
   renderRoom();
 }
 
+function draftConditions() {
+  return {
+    height: Number(element('drop-height').value),
+    terrain: element('terrain').value,
+    weather: element('weather').value,
+  };
+}
+
+function renderConditions() {
+  const available = ['ready', 'landed', 'crashed'].includes(room?.phase);
+  element('conditions').hidden = !available;
+  if (!available) return;
+  const settings = room.settings;
+  const signature = JSON.stringify([room.code, playerId, room.leader, settings]);
+  if (signature !== conditionsSignature) {
+    conditionsSignature = signature;
+    conditionsDirty = false;
+    conditionsPending = false;
+    element('drop-height').value = settings.height;
+    element('terrain').value = settings.terrain;
+    element('weather').value = settings.weather;
+    element('conditions-note').textContent = room.leader === playerId ? '' : 'The room leader sets the conditions.';
+  }
+  const draft = draftConditions();
+  const editable = room.leader === playerId && !conditionsPending && !flightRequested;
+  for (const id of ['drop-height', 'terrain', 'weather']) element(id).disabled = !editable;
+  element('apply-conditions').disabled = !editable || !conditionsDirty;
+  element('height-value').textContent = meters(draft.height);
+  const terrainBonus = Number(element('terrain').selectedOptions[0].dataset.bonus);
+  const weatherBonus = Number(element('weather').selectedOptions[0].dataset.bonus);
+  const bonus = (draft.height - 360) * 0.5 + terrainBonus + weatherBonus;
+  element('condition-bonus').textContent = `+${Math.round(bonus)} points`;
+}
+
 function renderRoom() {
   element('title-view').hidden = Boolean(room);
   element('flight-deck').dataset.preview = !room;
@@ -147,16 +187,18 @@ function renderRoom() {
   element('create').disabled = !playerId || roomPending;
   element('join').disabled = !playerId || roomPending;
   if (room && !copyTimer) element('invite').textContent = `Copy invite · ${room.code.toUpperCase()}`;
+  renderConditions();
   renderRoster();
   const phase = room?.phase ?? 'ready';
   const mission = element('mission');
   mission.hidden = !room || phase === 'flying' || phase === 'touchdown';
   mission.dataset.phase = phase;
+  audio.setMusic(['countdown', 'flying', 'touchdown'].includes(phase) ? 'flight' : 'title');
   const fullCrew = room?.mode === 'crew';
   element('gear-readout').hidden = !fullCrew;
   const gearDown = Boolean(room?.active.gear || phase === 'touchdown' || phase === 'landed');
   element('gear-status').textContent = gearDown ? 'Down' : 'Up';
-  element('gear-status').dataset.danger = phase === 'flying' && !gearDown && room.flight.y >= 360;
+  element('gear-status').dataset.danger = phase === 'flying' && !gearDown && room.ground - room.flight.y <= 95;
   const [title, description] = phase === 'landed' ? ['Touchdown!', room.reason]
     : phase === 'crashed' ? ['Well, that happened.', room.reason]
     : phase === 'countdown' ? [String(room.countdown), 'Flight starts on go.']
@@ -165,7 +207,8 @@ function renderRoom() {
   const score = element('flight-score');
   score.hidden = phase !== 'landed' || !room.result;
   if (!score.hidden) {
-    score.textContent = `${Math.round(room.result.score)} points · Room best ${Math.round(room.best)}`;
+    const bonus = room.result.bonus ? ` (+${Math.round(room.result.bonus)} conditions)` : '';
+    score.textContent = `${Math.round(room.result.score)} points${bonus} · Room best ${Math.round(room.best)}`;
   }
   element('mission-title').textContent = title;
   element('mission-copy').textContent = description;
@@ -173,6 +216,10 @@ function renderRoom() {
   element('launch').textContent = phase === 'ready' ? 'Launch flight' : 'Fly again';
   const flight = room?.flight;
   if (!flight) return;
+  element('altitude').textContent = meters(Math.max(0, room.ground - flight.y));
+  const wind = Math.round(room.wind);
+  element('wind').textContent = wind === 0 ? 'Calm' : `${wind < 0 ? '←' : '→'} ${Math.abs(wind)}`;
+  element('wind').title = weatherNames[room.settings.weather];
   element('fuel').textContent = `${Math.ceil(flight.fuel)}%`;
   element('fuel').dataset.danger = flight.fuel < 20;
   element('fuel-meter').value = flight.fuel;
@@ -203,9 +250,18 @@ function connect() {
       else renderRoom();
       return;
     }
+    if (message.type === 'settings_error') {
+      conditionsPending = false;
+      element('conditions-note').textContent = message.message;
+      renderRoom();
+      return;
+    }
     if (message.type === 'room_error') {
       roomPending = false;
       room = undefined;
+      conditionsSignature = '';
+      conditionsDirty = false;
+      conditionsPending = false;
       inviteCode = '';
       flightRequested = false;
       releaseAll();
@@ -245,6 +301,9 @@ function connect() {
     audio.engines(silent);
     playerId = undefined;
     room = undefined;
+    conditionsSignature = '';
+    conditionsDirty = false;
+    conditionsPending = false;
     roomPending = false;
     flightRequested = false;
     element('lobby-status').textContent = '';
@@ -293,10 +352,24 @@ element('join-form').addEventListener('submit', (event) => {
   event.preventDefault();
   requestRoom('join', element('room-code').value.trim());
 });
+element('conditions').addEventListener('input', () => {
+  const draft = draftConditions();
+  conditionsDirty = Object.keys(draft).some((key) => draft[key] !== room.settings[key]);
+  element('conditions-note').textContent = conditionsDirty ? 'Apply changes before launch.' : '';
+  renderRoom();
+});
+element('conditions').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (element('apply-conditions').disabled || socket?.readyState !== WebSocket.OPEN) return;
+  conditionsPending = true;
+  element('conditions-note').textContent = 'Applying conditions…';
+  socket.send(JSON.stringify({ kind: 'settings', ...draftConditions() }));
+  renderRoom();
+});
 element('launch').addEventListener('click', () => {
   unlockAudio();
   flightRequested = true;
-  renderRoster();
+  renderRoom();
   sendFrame();
 });
 element('sound').addEventListener('click', () => {
@@ -334,6 +407,11 @@ async function fetchScores() {
         const points = document.createElement('strong');
         crewName.textContent = score.name;
         crewName.title = `${score.players} aboard`;
+        if (score.height) {
+          const details = document.createElement('small');
+          details.textContent = `${meters(score.height)} · ${terrainNames[score.terrain]} · ${weatherNames[score.weather]}`;
+          crewName.append(details);
+        }
         points.textContent = Math.round(score.score);
         row.append(crewName, points);
         item.append(row);

@@ -1,6 +1,7 @@
 const W = 960;
 const H = 540;
-const DECK = 475;
+const DEFAULT_GROUND = 454;
+const FLAT = { left: 0, right: W, rise: 0, rail_left: 110, rail_right: 850 };
 
 function polygon(ctx, points, fill, stroke) {
   ctx.beginPath();
@@ -54,20 +55,26 @@ function paintBackground(ctx) {
   }
   ctx.restore();
 
+}
+
+function drawGround(ctx, ground, terrain) {
+  ctx.save();
+  ctx.translate(0, ground - 451);
+  const deck = 475;
   polygon(ctx, [[0, 445], [98, 344], [153, 386], [219, 323], [336, 424], [437, 377], [549, 445], [632, 386], [715, 433], [856, 314], [960, 408], [960, H], [0, H]], '#333451');
   polygon(ctx, [[0, 435], [91, 414], [166, 449], [280, 417], [425, 458], [567, 423], [712, 443], [824, 394], [960, 432], [960, H], [0, H]], '#202942');
   ctx.fillStyle = '#151e32';
-  ctx.fillRect(0, DECK, W, H - DECK);
+  ctx.fillRect(0, deck, W, H - deck);
   ctx.fillStyle = '#59637b';
-  ctx.fillRect(0, DECK, W, 3);
+  ctx.fillRect(0, deck, W, 3);
   ctx.fillStyle = '#28374d';
-  ctx.fillRect(0, DECK + 8, W, 18);
+  ctx.fillRect(0, deck + 8, W, 18);
   for (let x = 10; x < W; x += 24) {
     polygon(ctx, [[x, 483], [x + 8, 483], [x + 17, 498], [x + 9, 498]], '#51617a');
   }
   for (const x of [14, 927]) {
     ctx.fillStyle = '#303a50';
-    ctx.fillRect(x, 299, 19, DECK - 299);
+    ctx.fillRect(x, 299, 19, deck - 299);
     ctx.fillStyle = '#73839b';
     ctx.fillRect(x, 299, 19, 5);
     ctx.fillStyle = '#fb8e83';
@@ -77,6 +84,51 @@ function paintBackground(ctx) {
   ctx.font = '11px monospace';
   ctx.fillText('LANDING BAY', 34, 522);
   ctx.fillText('SURFACE LEVEL', 829, 522);
+  if (terrain.rise) {
+    const surface = 464;
+    const leftTop = [0, surface - terrain.rise];
+    const rightTop = [W, surface - terrain.rise];
+    polygon(ctx, [leftTop, [terrain.left, surface], [terrain.left, H], [0, H]], '#544760', '#8e7892');
+    polygon(ctx, [rightTop, [terrain.right, surface], [terrain.right, H], [W, H]], '#544760', '#8e7892');
+    polygon(ctx, [[0, surface - terrain.rise * 0.74], [terrain.left * 0.76, surface], [terrain.left, H], [0, H]], '#3a384f');
+    polygon(ctx, [[W, surface - terrain.rise * 0.74], [W - (W - terrain.right) * 0.76, surface],
+      [terrain.right, H], [W, H]], '#3a384f');
+  }
+  ctx.fillStyle = '#7795a7';
+  ctx.fillRect(terrain.rail_left, 477, terrain.rail_right - terrain.rail_left, 2);
+  ctx.fillRect(terrain.rail_left, 471, 2, 10);
+  ctx.fillRect(terrain.rail_right, 471, 2, 10);
+  ctx.restore();
+}
+
+function drawAltitudeMarks(ctx, camera, ground) {
+  ctx.font = '11px monospace';
+  ctx.fillStyle = '#9fb3d18f';
+  for (let y = ground - Math.floor((ground - camera) / 100) * 100; y < ground; y += 100) {
+    const altitude = Math.round(ground - y);
+    if (y > camera + H) break;
+    ctx.fillRect(44, y, 16, 1);
+    ctx.fillRect(W - 60, y, 16, 1);
+    ctx.fillText(`${altitude} m`, 66, y + 3);
+  }
+}
+
+function drawWind(ctx, wind, time) {
+  if (Math.abs(wind) < 1) return;
+  const direction = Math.sign(wind);
+  const intensity = Math.min(1, Math.abs(wind) / 17);
+  const travel = direction * (time * (0.23 + intensity * 0.15));
+  ctx.strokeStyle = `rgba(160, 206, 232, ${0.08 + intensity * 0.22})`;
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 32; i++) {
+    const x = ((i * 337 + travel) % (W + 80) + W + 80) % (W + 80) - 40;
+    const y = (i * 137 + 41) % H;
+    const length = (9 + i % 25) * (0.7 + intensity);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + length * direction, y + 2);
+    ctx.stroke();
+  }
 }
 
 function drawPad(ctx, position, direction, linedUp, moving, time) {
@@ -153,7 +205,7 @@ function glow(ctx, x, y, radius, hot, warm) {
   ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
 }
 
-function crashExplosion(ctx, x, y, elapsed) {
+function crashExplosion(ctx, x, y, elapsed, deck) {
   const seconds = elapsed / 1000;
   if (seconds < 0 || seconds > 3.7) return;
   ctx.save();
@@ -185,7 +237,7 @@ function crashExplosion(ctx, x, y, elapsed) {
     const burn = 0.65 + (i % 7) * 0.23;
     const trail = Math.max(0, seconds - 0.072);
     const py = y + dy * seconds + 117 * seconds * seconds;
-    if (seconds > burn || py > DECK) continue;
+    if (seconds > burn || py > deck) continue;
     const px = x + dx * seconds;
     ctx.globalAlpha = 1 - seconds / burn;
     ctx.strokeStyle = ['#fff1ad', '#ff793e', '#f25351'][i % 3];
@@ -265,27 +317,60 @@ export function hangar(canvas) {
   const parked = { x: 385, y: 169, vx: 0, vy: 0, angle: 10, spin: 0 };
   const idle = {};
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let camera = 0;
+  let lastTime = 0;
+  let flightKey = '';
 
   return (room, age, phaseAge, time) => {
     const flight = room?.flight ?? parked;
+    const ground = room?.ground ?? DEFAULT_GROUND;
+    const terrain = room?.terrain ?? FLAT;
     const flying = room?.phase === 'flying';
     const touchdown = room?.phase === 'touchdown';
     const pad = room?.pad ?? 600;
     const motion = flying || touchdown ? Math.min(age / 1000, 0.08) : 0;
     const x = flight.x + flight.vx * motion;
-    const y = Math.min(451, flight.y + flight.vy * motion) - 11;
+    const y = Math.min(ground, flight.y + flight.vy * motion) - 11;
     const active = flying ? room.active : idle;
+    const key = room ? `${room.code}/${room.round}/${ground}` : '';
+    const target = room ? Math.min(Math.max(0, ground - 408), Math.max(0, y - 218)) : 0;
+    if (flightKey !== key || reducedMotion.matches) {
+      camera = target;
+      flightKey = key;
+    } else {
+      camera += (target - camera) * (1 - Math.exp(-Math.min(80, time - lastTime) / 105));
+    }
+    lastTime = time;
+
     ctx.drawImage(scenery, 0, 0);
+    if (!reducedMotion.matches && flying) drawWind(ctx, room.wind, time);
+    ctx.save();
+    ctx.translate(0, -camera);
+    drawGround(ctx, ground, terrain);
+    if (room) drawAltitudeMarks(ctx, camera, ground);
+    ctx.save();
+    ctx.translate(0, ground - 451);
     const moving = active.pad || active.pad_left !== active.pad_right;
     drawPad(ctx, pad, room?.pad_dir ?? -1, Math.abs(x - pad) <= 46, moving, time);
+    ctx.restore();
+
     if (room?.phase === 'crashed') {
-      if (!reducedMotion.matches) crashExplosion(ctx, x, y, phaseAge);
+      if (!reducedMotion.matches) crashExplosion(ctx, x, y, phaseAge, ground + 24);
     } else {
-      if (touchdown && !reducedMotion.matches) touchdownDust(ctx, x, 464, phaseAge);
-      if (room?.phase === 'landed' && !reducedMotion.matches) fireworks(ctx, phaseAge);
-      const gearDown = touchdown || room?.phase === 'landed' || (flying && room.mode === 'quick' && y > 390);
+      if (touchdown && !reducedMotion.matches) touchdownDust(ctx, x, ground + 13, phaseAge);
+      const gearDown = touchdown || room?.phase === 'landed' || (flying && room.mode === 'quick' && ground - flight.y < 60);
       drawShip(ctx, x, y, flight.angle + (flying ? flight.spin * motion : 0),
         gearDown ? { ...active, gear: 1 } : active, time);
     }
+    ctx.restore();
+    if (flying && ground - camera > H - 26) {
+      polygon(ctx, [[pad - 7, H - 25], [pad + 7, H - 25], [pad, H - 16]], '#89c9f0');
+      ctx.fillStyle = '#b4d9ed';
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('LANDING PAD', pad, H - 31);
+      ctx.textAlign = 'start';
+    }
+    if (room?.phase === 'landed' && !reducedMotion.matches) fireworks(ctx, phaseAge);
   };
 }

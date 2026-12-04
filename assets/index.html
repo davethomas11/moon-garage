@@ -31,6 +31,8 @@
         <div><span>Descent</span><strong id="descent">5 <small>m/s</small></strong></div>
         <div><span>Tilt</span><strong id="tilt">10°</strong></div>
         <div><span>Time</span><strong id="clock">1:30</strong></div>
+        <div><span>Altitude</span><strong id="altitude">360 m</strong></div>
+        <div><span>Wind</span><strong id="wind">Calm</strong></div>
         <div id="gear-readout" hidden><span>Gear</span><strong id="gear-status">Up</strong></div>
       </div>
       <div id="mission" class="mission" hidden>
@@ -65,7 +67,7 @@
       </section>
       <section class="title-panel scoreboard" aria-labelledby="scores-title">
         <h2 id="scores-title">Landing leaderboard</h2>
-        <p>Up to 1,000 points for a soft, centered landing with fuel to spare.</p>
+        <p>Land softly with fuel to spare. Higher drops, rougher terrain, and weather earn bonus points.</p>
         <div class="score-columns">
           <div>
             <h3>Quick Flight</h3>
@@ -78,6 +80,37 @@
         </div>
       </section>
     </div>
+
+    <form id="conditions" class="conditions" hidden aria-labelledby="conditions-title">
+      <div class="conditions-heading">
+        <h2 id="conditions-title">Flight conditions</h2>
+        <p id="conditions-note" role="status"></p>
+      </div>
+      <div class="condition-fields">
+        <label class="height-option" for="drop-height">
+          <span>Drop height <output id="height-value" for="drop-height">360 m</output></span>
+          <input id="drop-height" type="range" min="360" max="1260" step="30" value="360">
+        </label>
+        <label for="terrain">Terrain
+          <select id="terrain">
+            <option value="flat" data-bonus="0">Flat runway</option>
+            <option value="ridge" data-bonus="100">Ridges</option>
+            <option value="crater" data-bonus="200">Crater</option>
+          </select>
+        </label>
+        <label for="weather">Weather
+          <select id="weather">
+            <option value="off" data-bonus="0">Off</option>
+            <option value="crosswind" data-bonus="80">Crosswind</option>
+            <option value="gusts" data-bonus="160">Gusts</option>
+          </select>
+        </label>
+        <div class="conditions-submit">
+          <span id="condition-bonus">+0 points</span>
+          <button class="utility" id="apply-conditions" type="submit" disabled>Apply</button>
+        </div>
+      </div>
+    </form>
 
     <section id="cockpit" class="cockpit" hidden aria-labelledby="control-title">
       <div class="section-line">
