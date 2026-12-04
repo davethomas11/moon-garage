@@ -3,19 +3,19 @@ import { hangar } from './hangar.js';
 
 const element = (id) => document.getElementById(id);
 const buttons = [...document.querySelectorAll('[data-control]')];
-const ownerLayouts = [[], [0, 0, 0, 0], [0, 1, 0, 1], [0, 1, 2, 0], [0, 1, 2, 3]];
 const inputByKey = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  Space: 'brake', KeyS: 'pad', ArrowDown: 'pad',
+  Space: 'brake', KeyS: 'pad', ArrowDown: 'pad', KeyW: 'boost',
+  KeyJ: 'pad_left', KeyL: 'pad_right', KeyT: 'trim', KeyG: 'gear',
 };
-const seats = Array.from({ length: 4 }, (_, index) => {
+const seats = Array.from({ length: 8 }, (_, index) => {
   const seat = document.createElement('span');
   seat.className = 'seat';
   seat.textContent = index + 1;
   element('crew').append(seat);
   return seat;
 });
-const silent = { left: 0, right: 0, brake: 0, pad: 0 };
+const silent = {};
 const audio = new GarageAudio();
 const draw = hangar(element('hangar'));
 const held = new Map();
@@ -34,15 +34,12 @@ element('room-code').value = inviteCode;
 
 function sendFrame() {
   if (socket?.readyState !== WebSocket.OPEN || !room || socket.bufferedAmount > 2048) return;
-  const pressed = new Set(held.values());
+  const pressed = Object.fromEntries([...held.values()].map((control) => [control, true]));
   socket.send(JSON.stringify({
     kind: 'frame',
     round: room?.round ?? 0,
     launch: flightRequested,
-    left: pressed.has('left'),
-    right: pressed.has('right'),
-    brake: pressed.has('brake'),
-    pad: pressed.has('pad'),
+    ...pressed,
   }));
 }
 
@@ -78,32 +75,36 @@ function changeInput(source, control, down) {
   sendFrame();
 }
 
-function renderRoster(force = false) {
+function renderRoster() {
   const crew = room?.crew ?? [];
   const seatIndex = playerId ? crew.indexOf(playerId) : -1;
-  const count = crew.filter(Boolean).length;
-  const signature = JSON.stringify([playerId, crew]);
-  if (force || signature !== rosterSignature) {
+  const count = crew.length;
+  const capacity = room?.capacity ?? 4;
+  const mode = room?.mode ?? 'quick';
+  const signature = JSON.stringify([playerId, crew, mode]);
+  if (signature !== rosterSignature) {
     rosterSignature = signature;
     releaseAll();
     owned = new Set();
-    const layout = ownerLayouts[count];
-    buttons.forEach((button, index) => {
-      const owner = layout[index];
+    element('flight-mode').textContent = mode === 'crew' ? 'Full Crew' : 'Quick Flight';
+    buttons.forEach((button) => {
+      const owner = room?.owners[button.dataset.control];
+      button.hidden = button.dataset.mode !== undefined && button.dataset.mode !== mode;
       const mine = owner !== undefined && owner === seatIndex;
       if (mine) owned.add(button.dataset.control);
       button.dataset.owned = mine;
       button.querySelector('.owner').textContent = mine ? 'Yours' : owner === undefined ? '' : `Seat ${owner + 1}`;
     });
     seats.forEach((seat, index) => {
+      seat.hidden = index >= capacity;
       seat.dataset.filled = Boolean(crew[index]);
       seat.dataset.you = index === seatIndex;
       seat.title = index === seatIndex ? 'Your seat' : crew[index] ? `Seat ${index + 1} occupied` : `Seat ${index + 1} open`;
     });
     const connected = socket?.readyState === WebSocket.OPEN && Boolean(playerId);
     element('crew-status').textContent = !connected ? 'Waiting for a connection…'
-      : seatIndex >= 0 ? `Seat ${seatIndex + 1} · ${count}/4 players`
-      : count === 4 ? 'Spectating · 4/4 players' : 'Claiming a seat…';
+      : seatIndex >= 0 ? `Seat ${seatIndex + 1} · ${count}/${capacity} players`
+      : count === capacity ? `Spectating · ${count}/${capacity} players` : 'Claiming a seat…';
   }
   const flying = room?.phase === 'flying';
   for (const button of buttons) {
@@ -121,11 +122,11 @@ function syncRoomUrl(code) {
   history.replaceState(null, '', url);
 }
 
-function requestRoom(kind, code) {
+function requestRoom(kind, code, mode) {
   if (socket?.readyState !== WebSocket.OPEN || !playerId || roomPending) return;
   roomPending = true;
   element('lobby-status').textContent = kind === 'create' ? 'Creating room…' : 'Joining room…';
-  socket.send(JSON.stringify({ kind, code }));
+  socket.send(JSON.stringify({ kind, code, mode }));
   renderRoom();
 }
 
@@ -140,8 +141,15 @@ function renderRoom() {
   const mission = element('mission');
   mission.hidden = !room || phase === 'flying';
   mission.dataset.phase = phase;
+  const fullCrew = room?.mode === 'crew';
+  element('gear-readout').hidden = !fullCrew;
+  const gearDown = Boolean(room?.active.gear || room?.phase === 'landed');
+  element('gear-status').textContent = gearDown ? 'Down' : 'Up';
+  element('gear-status').dataset.danger = phase === 'flying' && !gearDown && room.flight.y >= 360;
   const [title, description] = phase === 'landed' ? ['Touchdown!', room.reason]
-    : phase === 'crashed' ? ['Well, that happened.', room.reason] : ['Ready for descent?', 'Line up over the pad. Brake before touchdown.'];
+    : phase === 'crashed' ? ['Well, that happened.', room.reason]
+    : ['Ready for descent?', fullCrew ? 'Line up, brake, and hold the gear down at touchdown.'
+      : 'Line up over the pad. Brake before touchdown.'];
   element('mission-title').textContent = title;
   element('mission-copy').textContent = description;
   element('round').textContent = `Flight ${String(room?.round || 1).padStart(2, '0')}`;
@@ -208,6 +216,7 @@ function connect() {
       if (room.phase !== 'flying') releaseAll();
     }
     if (previous?.flight.fuel >= 20 && room.flight.fuel < 20) audio.cue('fuel');
+    if (room.phase === 'flying' && room.active.gear && !previous?.active.gear) audio.cue('gear');
     audio.engines(room.phase === 'flying' ? room.active : silent);
     renderRoom();
   });
@@ -256,7 +265,10 @@ window.addEventListener('pagehide', () => {
   releaseAll();
 });
 
-element('create').addEventListener('click', () => requestRoom('create'));
+element('create').addEventListener('click', () => {
+  const mode = document.querySelector('input[name="mode"]:checked').value;
+  requestRoom('create', undefined, mode);
+});
 element('join-form').addEventListener('submit', (event) => {
   event.preventDefault();
   requestRoom('join', element('room-code').value.trim());

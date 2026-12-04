@@ -25,6 +25,10 @@ const server = spawn(process.env.VECTRUNE_BIN ?? 'vectrune', ['moon_garage.rune'
 });
 const clients = [];
 
+function controlsAre(room, value) {
+  return Object.keys(room.owners).every((control) => room.active[control] === value);
+}
+
 async function join(code, mode = "quick") {
   const player = { socket: new WebSocket(`ws://127.0.0.1:${port}/ws`), buttons: {}, receivedCodes: new Set() };
   clients.push(player);
@@ -82,29 +86,33 @@ try {
   await until(() => first.room.crew[0] === first.id, 'solo seat');
   const other = await join();
   await until(() => other.room.crew[0] === other.id, 'second room seat');
+  const otherWing = await join(other.room.code);
+  await until(() => other.room.crew[1] === otherWing.id, 'wingmate in the second room');
   assert.notEqual(first.room.code, other.room.code);
   await Promise.all([launch(first), launch(other)]);
-  other.buttons = { right: true };
+  otherWing.buttons = { right: true };
   await until(() => other.room.active.right === 1 && other.room.flight.y > 123, 'second room flight');
   assert.equal(first.room.active.right, 0);
   assert.equal(first.room.crew.includes(other.id), false);
   assert.equal(other.room.crew.includes(first.id), false);
   assert.deepEqual([...first.receivedCodes], [first.room.code]);
   assert.deepEqual([...other.receivedCodes], [other.room.code]);
+  assert.deepEqual([...otherWing.receivedCodes], [other.room.code]);
   console.log('PASS independent room codes, rosters, input, and simultaneous flights');
   leave(other);
+  leave(otherWing);
   first.buttons = { left: true, right: true, brake: true, pad: true };
-  await until(() => Object.values(first.room.active).every((active) => active === 1), 'all solo controls');
+  await until(() => controlsAre(first.room, 1), 'all solo controls');
   first.buttons = {};
 
   const second = await join(first.room.code.toUpperCase());
   await until(() => first.room.crew[1] === second.id, 'second seat');
   first.buttons = { right: true, pad: true };
   second.buttons = { left: true, brake: true };
-  await until(() => Object.values(first.room.active).every((active) => active === 0), 'unassigned controls ignored');
+  await until(() => controlsAre(first.room, 0), 'unassigned controls ignored');
   first.buttons = { left: true, brake: true };
   second.buttons = { right: true, pad: true };
-  await until(() => Object.values(second.room.active).every((active) => active === 1), 'two-player split');
+  await until(() => controlsAre(second.room, 1), 'two-player split');
   first.buttons = {};
   second.buttons = {};
 
@@ -123,14 +131,14 @@ try {
   second.buttons = { right: true };
   third.buttons = { brake: true };
   fourth.buttons = { pad: true };
-  await until(() => Object.values(spectator.room.active).every((active) => active === 1), 'four-player split seen by spectator');
+  await until(() => controlsAre(spectator.room, 1), 'four-player split seen by spectator');
   assert.deepEqual(spectator.room.crew, [first.id, second.id, third.id, fourth.id]);
   for (const player of [first, second, third, fourth]) player.buttons = {};
   leave(third);
   await until(() => second.room.crew[2] === fourth.id && second.room.crew[3] === spectator.id, 'reassignment after disconnect');
   leave(fourth);
   leave(spectator);
-  await until(() => first.room.crew[2] === null, 'return to two players');
+  await until(() => first.room.crew.length === 2, 'return to two players');
   await until(() => first.room.phase === 'crashed', 'shared crash', 10000);
   await until(() => second.room.phase === 'crashed', 'crash seen by second player');
 
@@ -145,6 +153,66 @@ try {
   assert.equal(first.room.phase, 'landed', first.room.reason);
   await until(() => second.room.phase === 'landed', 'landing seen by second player');
   console.log('PASS solo, two-, three- and four-player controls, spectating, reassigning, crash and co-op landing');
+  leave(first);
+  leave(second);
+
+  const captain = await join(undefined, 'crew');
+  assert.equal(captain.room.mode, 'crew');
+  assert.equal(captain.room.capacity, 8);
+  await until(() => Object.values(captain.room.owners).length === 8, 'full-crew controls in solo');
+  assert.ok(Object.values(captain.room.owners).every((seat) => seat === 0));
+  const fullCrew = [captain];
+  for (let seat = 1; seat < 8; seat++) {
+    const player = await join(captain.room.code);
+    fullCrew.push(player);
+    await until(() => captain.room.crew[seat] === player.id, `full-crew seat ${seat + 1}`);
+    const assignments = Object.values(captain.room.owners);
+    const loads = fullCrew.map((_, index) => assignments.filter((owner) => owner === index).length);
+    assert.equal(assignments.length, 8);
+    assert.ok(Math.max(...loads) - Math.min(...loads) <= 1, 'controls split evenly across occupied seats');
+  }
+  const visitor = await join(captain.room.code);
+  assert.equal(visitor.room.crew.length, 8);
+  assert.equal(visitor.room.crew.includes(visitor.id), false);
+
+  const pilotFor = (control) =>
+    fullCrew.find((player) => player.id === captain.room.crew[captain.room.owners[control]]);
+  const press = (control) => { pilotFor(control).buttons[control] = true; };
+  const release = (control) => { delete pilotFor(control).buttons[control]; };
+  const allControls = Object.keys(captain.room.owners);
+
+  await launch(captain);
+  for (const control of allControls) press(control);
+  await until(() => controlsAre(visitor.room, 1), 'distinct inputs from eight seats');
+  for (const control of allControls) release(control);
+  await until(() => controlsAre(captain.room, 0), 'all controls released');
+  const startPad = captain.room.pad;
+  press('pad_right');
+  await until(() => captain.room.pad > startPad + 8, 'pad moves right');
+  release('pad_right');
+
+  async function approach() {
+    press('pad_left');
+    await until(() => captain.room.pad <= 487, 'crew moves pad left');
+    release('pad_left');
+    await until(() => captain.room.flight.y >= 301, 'full crew approaches the pad');
+    press('brake');
+  }
+
+  await approach();
+  await until(() => captain.room.phase === 'crashed', 'attempt without landing gear', 14000);
+  assert.equal(captain.room.reason, 'The landing gear was up.');
+  for (const player of fullCrew) player.buttons = {};
+  assert.deepEqual(captain.room.crew, [...fullCrew.slice(1), captain].map((player) => player.id));
+
+  await launch(captain);
+  await approach();
+  press('gear');
+  await until(() => captain.room.phase !== 'flying', 'full-crew touchdown', 14000);
+  assert.equal(captain.room.phase, 'landed', captain.room.reason);
+  await until(() => visitor.room.phase === 'landed', 'landing seen by ninth player');
+  console.log('PASS 1–8 balanced seats, eight simultaneous controls, directional pad, gear check, and full-crew landing');
+
 } finally {
   for (const client of clients) leave(client);
   server.kill();

@@ -121,11 +121,19 @@ function drawShip(ctx, x, y, angle, active, time) {
     polygon(ctx, [[mount - 7, 13], [mount + 7, 13], [mount, 43 + flicker]], '#ffac74');
     polygon(ctx, [[mount - 4, 14], [mount + 4, 14], [mount, 31 + flicker]], '#fff2bb');
   }
+  if (active.boost) {
+    polygon(ctx, [[-9, 14], [9, 14], [0, 59 + flicker]], '#daabfc');
+    polygon(ctx, [[-4, 15], [4, 15], [0, 42 + flicker]], '#f9e2ff');
+  }
   if (active.brake) {
     ctx.strokeStyle = '#8fe3ef';
     ctx.beginPath();
     ctx.ellipse(0, 10, 44 + flicker / 2, 27, 0, 0.2, Math.PI - 0.2);
     ctx.stroke();
+  }
+  if (active.gear) {
+    polygon(ctx, [[-15, 10], [-11, 10], [-18, 22], [-23, 22]], '#c0cedf', '#8298b5');
+    polygon(ctx, [[15, 10], [11, 10], [18, 22], [23, 22]], '#c0cedf', '#8298b5');
   }
   polygon(ctx, [[-15, 1], [-33, 5], [-31, 17], [-20, 17], [-13, 11]], '#555b81', '#9ea6c6');
   polygon(ctx, [[15, 1], [33, 5], [31, 17], [20, 17], [13, 11]], '#555b81', '#9ea6c6');
@@ -143,7 +151,7 @@ export function hangar(canvas) {
   scenery.height = H;
   paintBackground(scenery.getContext('2d'));
   const parked = { x: 385, y: 122, vx: 0, vy: 0, angle: 10, spin: 0 };
-  const idle = { left: 0, right: 0, brake: 0, pad: 0 };
+  const idle = {};
 
   return (room, age, time) => {
     const flight = room?.flight ?? parked;
@@ -154,7 +162,8 @@ export function hangar(canvas) {
     const y = Math.min(451, flight.y + flight.vy * motion);
     const active = flying ? room.active : idle;
     ctx.drawImage(scenery, 0, 0);
-    drawPad(ctx, pad, room?.pad_dir ?? -1, Math.abs(x - pad) <= 46, active.pad, time);
+    const moving = active.pad || active.pad_left !== active.pad_right;
+    drawPad(ctx, pad, room?.pad_dir ?? -1, Math.abs(x - pad) <= 46, moving, time);
     if (room?.phase === 'crashed') {
       const fade = Math.max(0, 1 - age / 900);
       for (let i = 0; i < 13; i++) {
@@ -166,7 +175,8 @@ export function hangar(canvas) {
       }
       ctx.globalAlpha = 1;
     } else {
-      drawShip(ctx, x, y, flight.angle + flight.spin * motion, active, time);
+      const shipControls = room?.phase === 'landed' && room.mode === 'crew' ? { gear: 1 } : active;
+      drawShip(ctx, x, y, flight.angle + flight.spin * motion, shipControls, time);
     }
   };
 }

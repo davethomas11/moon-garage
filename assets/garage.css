@@ -27,7 +27,7 @@ button:disabled { cursor: default; }
 .brand-mark { font: 29px/34px Georgia, serif; text-align: center; width: 36px; height: 36px; border: 1px solid #586246; border-radius: 10px; color: var(--accent); background: #262f28; }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(1.35rem, 3vw, 1.8rem); line-height: 1.05; letter-spacing: -.055em; }
-.tools { gap: 8px; }
+.tools { gap: 8px; flex-wrap: wrap; max-width: 100%; }
 .utility { background: #1c2134; border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 7px 11px; white-space: nowrap; font-size: .82rem; }
 .utility:hover { background: #2b314a; }
 .connection { font: 11px var(--mono); white-space: nowrap; color: var(--muted); margin-right: 5px; }
@@ -60,7 +60,15 @@ meter::-moz-meter-bar { background: var(--accent); }
 a.utility { text-decoration: none; }
 .lobby { text-align: left; }
 .lobby h2 { margin-bottom: 12px; }
-.lobby .primary { width: 100%; margin: 0; }
+.lobby .primary { width: 100%; margin: 10px 0 0; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; padding: 0; border: 0; }
+.modes legend { margin-bottom: 5px; color: var(--muted); font-size: .8rem; }
+.modes label { display: flex; align-items: start; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.modes label:has(input:checked) { background: #2a342d; border-color: #748557; }
+.modes input { margin-top: 4px; accent-color: var(--accent); }
+.modes strong, .modes small { display: block; }
+.modes strong { font-size: .85rem; }
+.modes small { font-size: .66rem; color: var(--muted); }
 #join-form { display: grid; gap: 5px; margin-top: 16px; }
 #join-form label { color: var(--muted); font-size: .8rem; }
 .join-row { display: flex; gap: 7px; }
@@ -70,8 +78,9 @@ a.utility { text-decoration: none; }
 .cockpit { margin-top: 16px; }
 .section-line { margin-bottom: 10px; }
 .section-line h2 { font-size: 1.05rem; letter-spacing: -.02em; }
+#flight-mode { color: var(--accent); }
 .section-line p, .caption { color: var(--muted); font-size: .8rem; }
-.crew { display: flex; gap: 5px; }
+.crew { display: grid; grid-template-columns: repeat(4, auto); gap: 5px; }
 .seat { display: grid; place-items: center; width: 27px; height: 26px; border: 1px dashed #49516c; border-radius: 6px; font: 11px var(--mono); color: #a7b3cf; }
 .seat[data-filled="true"] { background: #2c3850; border-style: solid; }
 .seat[data-you="true"] { color: #151e11; background: var(--accent); border-color: var(--accent); font-weight: bold; }
@@ -102,6 +111,7 @@ kbd { border: 1px solid #596275; border-radius: 4px; padding: 3px 4px; font: 10p
   .top { flex-wrap: wrap; }
   .tools { justify-content: flex-end; }
   .mission { top: 56%; padding: 14px; }
+  .lobby { top: 50%; }
   .mission p { font-size: .78rem; }
   .control { padding: 8px; }
   .control-icon { display: none; }

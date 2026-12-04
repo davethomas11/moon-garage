@@ -49,8 +49,10 @@ export class GarageAudio {
   engines(active) {
     if (!this.context) return;
     const now = this.context.currentTime;
-    this.exhaustGain.gain.setTargetAtTime((active.left + active.right) * 0.17 + active.brake * 0.09, now, 0.05);
-    this.motorGain.gain.setTargetAtTime(active.pad * 0.08, now, 0.05);
+    const jets = (active.left ?? 0) + (active.right ?? 0);
+    const movingPad = (active.pad ?? 0) + Math.abs((active.pad_left ?? 0) - (active.pad_right ?? 0));
+    this.exhaustGain.gain.setTargetAtTime(jets * 0.17 + (active.brake ?? 0) * 0.09 + (active.boost ?? 0) * 0.30, now, 0.05);
+    this.motorGain.gain.setTargetAtTime(movingPad * 0.08, now, 0.05);
   }
 
   tone(from, to, start, duration, shape = 'triangle', volume = 0.2) {
@@ -90,6 +92,8 @@ export class GarageAudio {
       burst.start(time);
       burst.stop(time + 0.6);
       this.tone(150, 43, 0, 0.46, 'square', 0.16);
+    } else if (name === 'gear') {
+      this.tone(175, 84, 0, 0.16, 'square', 0.08);
     } else if (name === 'fuel') {
       this.tone(760, 760, 0, 0.12, 'square', 0.08);
       this.tone(760, 540, 0.19, 0.15, 'square', 0.08);

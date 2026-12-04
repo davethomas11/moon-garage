@@ -31,9 +31,15 @@
         <div><span>Descent</span><strong id="descent">20 <small>m/s</small></strong></div>
         <div><span>Tilt</span><strong id="tilt">10°</strong></div>
         <div><span>Time</span><strong id="clock">1:15</strong></div>
+        <div id="gear-readout" hidden><span>Gear</span><strong id="gear-status">Up</strong></div>
       </div>
       <section id="lobby" class="mission lobby" aria-labelledby="lobby-title">
         <h2 id="lobby-title">Find your crew</h2>
+        <fieldset class="modes">
+          <legend>Choose a flight</legend>
+          <label><input type="radio" name="mode" value="quick" checked><span><strong>Quick Flight</strong><small>1–4 players · 4 controls</small></span></label>
+          <label><input type="radio" name="mode" value="crew"><span><strong>Full Crew</strong><small>1–8 players · 8 controls</small></span></label>
+        </fieldset>
         <button id="create" class="primary" type="button" disabled>Create room</button>
         <form id="join-form">
           <label for="room-code">Invite code</label>
@@ -56,6 +62,7 @@
       <div class="section-line">
         <div>
           <h2 id="control-title">Flight controls</h2>
+          <p id="flight-mode"></p>
           <p id="crew-status" aria-live="polite">Claiming a seat…</p>
         </div>
         <div id="crew" class="crew" aria-label="Crew seats"></div>
@@ -76,10 +83,35 @@
           <span class="control-text"><strong>Brake</strong><span>Slow and steady the ship</span><small class="owner"></small></span>
           <kbd>SPACE</kbd>
         </button>
-        <button class="control" type="button" data-control="pad" disabled>
+        <button class="control" type="button" data-control="boost" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">↑</span>
+          <span class="control-text"><strong>Boost</strong><span>Fire the emergency rocket</span><small class="owner"></small></span>
+          <kbd>W</kbd>
+        </button>
+        <button class="control" type="button" data-control="pad" data-mode="quick" disabled>
           <span class="control-icon" aria-hidden="true">↔</span>
           <span class="control-text"><strong>Slide pad</strong><span>Hold to move the target</span><small class="owner"></small></span>
           <kbd>S</kbd>
+        </button>
+        <button class="control" type="button" data-control="pad_left" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">←</span>
+          <span class="control-text"><strong>Pad left</strong><span>Slide the pad left</span><small class="owner"></small></span>
+          <kbd>J</kbd>
+        </button>
+        <button class="control" type="button" data-control="pad_right" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">→</span>
+          <span class="control-text"><strong>Pad right</strong><span>Slide the pad right</span><small class="owner"></small></span>
+          <kbd>L</kbd>
+        </button>
+        <button class="control" type="button" data-control="trim" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">≋</span>
+          <span class="control-text"><strong>Trim</strong><span>Level the ship</span><small class="owner"></small></span>
+          <kbd>T</kbd>
+        </button>
+        <button class="control" type="button" data-control="gear" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">⇣</span>
+          <span class="control-text"><strong>Landing gear</strong><span>Hold down at touchdown</span><small class="owner"></small></span>
+          <kbd>G</kbd>
         </button>
       </div>
     </section>
