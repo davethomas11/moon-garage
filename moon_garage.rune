@@ -14,6 +14,7 @@ run:
 @Values
 room_ttl = 300
 room_refresh_ms = 4000
+crew_bonus_per_pilot = 100
 empty_chat = {"type":"chat","seq":0,"messages":[]}
 off = {"left": 0, "right": 0, "brake": 0, "pad": 0, "boost": 0, "pad_left": 0, "pad_right": 0, "trim": 0, "gear": 0}
 quick_layouts = [{}, {"left":0,"right":0,"brake":0,"pad":0}, {"left":0,"right":1,"brake":0,"pad":1}, {"left":0,"right":1,"brake":2,"pad":0}, {"left":0,"right":1,"brake":2,"pad":3}]
@@ -117,7 +118,7 @@ on_message:
             listed = true
             if frame.listed === false:
                 listed = false
-            room = { "type": "room", "code": code, "listed": listed, "listed_at": 0, "chat_id": token, "names": {}, "mode": mode, "capacity": capacity, "owners": {}, "seq": 0, "round": 0, "phase": "ready", "crew": [], "name": name, "leader": "", "start_at": 0, "countdown": 0, "settle_at": 0, "result": null, "best": 0, "settings": default_settings, "terrain": flat_terrain, "ground": 454, "wind": 0, "wind_dir": 1, "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "touched": now_ms, "flight": launch_flight, "active": off, "reason": "" }
+            room = { "type": "room", "code": code, "listed": listed, "listed_at": 0, "chat_id": token, "names": {}, "mode": mode, "capacity": capacity, "owners": {}, "seq": 0, "round": 0, "phase": "ready", "crew": [], "launch_crew": [], "name": name, "leader": "", "start_at": 0, "countdown": 0, "settle_at": 0, "result": null, "best": 0, "settings": default_settings, "terrain": flat_terrain, "ground": 454, "wind": 0, "wind_dir": 1, "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "touched": now_ms, "flight": launch_flight, "active": off, "reason": "" }
             created = memory.cas key null room --key-from-context --ttl room_ttl
             if created:
                 binding.code = code
@@ -288,6 +289,7 @@ on_message:
 
     room = previous
     crew = []
+    crew_names = []
     names = {}
     pilots = []
     previous_count = previous.crew.length
@@ -299,7 +301,9 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
-            names.[candidate] = sample.username
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
             append pilots sample
     if previous_count > 1:
         candidate = previous.crew.[1]
@@ -307,7 +311,9 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
-            names.[candidate] = sample.username
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
             append pilots sample
     if previous_count > 2:
         candidate = previous.crew.[2]
@@ -315,7 +321,9 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
-            names.[candidate] = sample.username
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
             append pilots sample
     if previous_count > 3:
         candidate = previous.crew.[3]
@@ -323,7 +331,9 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
-            names.[candidate] = sample.username
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
             append pilots sample
     if previous_count > 4:
         candidate = previous.crew.[4]
@@ -331,7 +341,9 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
-            names.[candidate] = sample.username
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
             append pilots sample
     if previous_count > 5:
         candidate = previous.crew.[5]
@@ -339,7 +351,9 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
-            names.[candidate] = sample.username
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
             append pilots sample
     if previous_count > 6:
         candidate = previous.crew.[6]
@@ -347,7 +361,9 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
-            names.[candidate] = sample.username
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
             append pilots sample
     if previous_count > 7:
         candidate = previous.crew.[7]
@@ -355,7 +371,9 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
-            names.[candidate] = sample.username
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
             append pilots sample
 
     seat = crew.find-index it === id
@@ -369,7 +387,9 @@ on_message:
             room.result = null
             room.pad = 600
         append crew id
-        names.[id] = binding.name
+        pilot_name = binding.name
+        names.[id] = pilot_name
+        append crew_names pilot_name
         append pilots input
         count = crew.length
 
@@ -415,6 +435,7 @@ on_message:
     if room.phase == "countdown":
         until_start = room.start_at - now_ms
         if until_start <= 0:
+            room.launch_crew = crew
             room.phase = "flying"
             room.countdown = 0
             room.clock = now_ms
@@ -569,8 +590,56 @@ on_message:
                     tilt = 0 - tilt
                 if offset < 0:
                     offset = 0 - offset
-                points = 500 + room.settings.bonus + flight.fuel * 2 + 120 * ( 1 - impact / 58 ) + 70 * ( 1 - offset / 46 ) + 60 * ( 1 - sideways / 42 ) + 50 * ( 1 - tilt / 19 )
-                room.result = {"score": points, "bonus": room.settings.bonus, "fuel": flight.fuel, "descent": impact, "sideways": sideways, "tilt": tilt, "offset": offset}
+                # Only seated pilots present at liftoff and at impact count.
+                # The result keeps their display names even after seat rotation.
+                launch_crew = room.launch_crew
+                landing_crew = []
+                if count > 0:
+                    candidate = crew.[0]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 1:
+                    candidate = crew.[1]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 2:
+                    candidate = crew.[2]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 3:
+                    candidate = crew.[3]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 4:
+                    candidate = crew.[4]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 5:
+                    candidate = crew.[5]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 6:
+                    candidate = crew.[6]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 7:
+                    candidate = crew.[7]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                credited = landing_crew.length
+                crew_bonus = 0
+                if credited > 1:
+                    crew_bonus = ( credited - 1 ) * crew_bonus_per_pilot
+                points = 500 + crew_bonus + room.settings.bonus + flight.fuel * 2 + 120 * ( 1 - impact / 58 ) + 70 * ( 1 - offset / 46 ) + 60 * ( 1 - sideways / 42 ) + 50 * ( 1 - tilt / 19 )
+                room.result = {"score": points, "bonus": room.settings.bonus, "crew_bonus": crew_bonus, "crew": landing_crew, "players": credited, "record": false, "fuel": flight.fuel, "descent": impact, "sideways": sideways, "tilt": tilt, "offset": offset}
                 room.phase = "touchdown"
                 room.settle_at = now_ms + 1250
                 flight.vy = 0 - ( 17 + impact * 0.37 )
@@ -607,8 +676,9 @@ on_message:
             flight.vx = 0
             flight.vy = 0
             flight.angle = 0
-            if room.result.score > room.best:
+            if room.result.players > 0 and room.result.score > room.best:
                 room.best = room.result.score
+                room.result.record = true
         room.flight = flight
         room.clock = now_ms
         changed = true
@@ -625,7 +695,7 @@ on_message:
     idle_ms = now_ms - previous.touched
     since_listing = now_ms - previous.listed_at
     advertise = false
-    if room.listed and (since_listing >= room_refresh_ms or count != previous_count or room.phase != previous.phase):
+    if room.listed and (since_listing >= room_refresh_ms or names != previous.names or room.phase != previous.phase):
         advertise = true
         room.listed_at = now_ms
     if changed or advertise or idle_ms >= room_refresh_ms:
@@ -635,7 +705,7 @@ on_message:
         if saved:
             if advertise:
                 expires = now_ms + room_ttl * 1000
-                listing = {"code": code, "name": room.name, "mode": room.mode, "players": count, "capacity": room.capacity, "phase": room.phase, "seen": now_ms, "expires": expires}
+                listing = {"code": code, "name": room.name, "mode": room.mode, "players": count, "crew": crew_names, "capacity": room.capacity, "phase": room.phase, "seen": now_ms, "expires": expires}
                 directory = memory.get room_directory
                 next_directory = directory
                 index = next_directory.find-index it.code === code
@@ -646,8 +716,8 @@ on_message:
                 # A simultaneous update can win the CAS. This room advertises
                 # again on its next refresh.
                 memory.cas room_directory directory recent_rooms
-            if finished and room.phase == "landed":
-                entry = {"name": room.name, "score": room.result.score, "players": count, "height": room.settings.height, "terrain": room.settings.terrain, "weather": room.settings.weather}
+            if finished and room.phase == "landed" and room.result.players > 0:
+                entry = {"name": room.name, "score": room.result.score, "players": room.result.players, "crew": room.result.crew, "crew_bonus": room.result.crew_bonus, "height": room.settings.height, "terrain": room.settings.terrain, "weather": room.settings.weather}
                 if room.mode == "crew":
                     memory.push scores_crew entry
                 else:

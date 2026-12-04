@@ -39,11 +39,20 @@ let inviteCode = new URL(location.href).searchParams.get('room') ?? '';
 let roomPending = false;
 let directorySignature = '';
 let directoryTime = 0;
+let scoreboardMode = 'quick';
+let latestScores;
 let profilePending = false;
 let chatPending = false;
 let chatSeq = -1;
 const chatRows = new Map();
 const nameStorage = 'moon-garage-display-name';
+function rememberName(name) {
+  try {
+    localStorage.setItem(nameStorage, name);
+  } catch {
+    // The name still applies to this connection.
+  }
+}
 try {
   element('display-name').value = localStorage.getItem(nameStorage) ?? '';
 } catch {
@@ -171,8 +180,12 @@ function renderRoster() {
 
 function syncRoomUrl(code) {
   const url = new URL(location.href);
-  if (code) url.searchParams.set('room', code);
-  else url.searchParams.delete('room');
+  if (code) {
+    url.searchParams.set('room', code);
+    url.hash = '';
+  } else {
+    url.searchParams.delete('room');
+  }
   history.replaceState(null, '', url);
 }
 
@@ -290,6 +303,7 @@ function showChat(packet) {
 function renderRoom() {
   element('title-view').hidden = Boolean(room);
   element('flight-deck').dataset.preview = !room;
+  element('title-hero').hidden = Boolean(room);
   for (const id of ['telemetry', 'cockpit', 'help', 'invite', 'leave']) element(id).hidden = !room;
   element('create').disabled = !playerId || roomPending;
   element('join').disabled = !playerId || roomPending;
@@ -312,11 +326,21 @@ function renderRoom() {
     : phase === 'countdown' ? [String(room.countdown), 'Flight starts on go.']
     : ['Ready for descent?', fullCrew ? 'Line up, brake, and hold the gear down at touchdown.'
       : 'Line up over the pad. Brake before touchdown.'];
+  const result = phase === 'landed' ? room.result : null;
   const score = element('flight-score');
-  score.hidden = phase !== 'landed' || !room.result;
-  if (!score.hidden) {
-    const bonus = room.result.bonus ? ` (+${Math.round(room.result.bonus)} conditions)` : '';
-    score.textContent = `${Math.round(room.result.score)} points${bonus} · Room best ${Math.round(room.best)}`;
+  const bonus = element('flight-bonus');
+  const pilots = element('flight-crew');
+  element('flight-record').hidden = !result?.record;
+  score.hidden = !result;
+  bonus.hidden = !result || !(result.bonus || result.crew_bonus);
+  pilots.hidden = !result?.crew?.length;
+  if (result) {
+    score.textContent = `${Math.round(result.score).toLocaleString()} points · Room best ${Math.round(room.best).toLocaleString()}`;
+    bonus.textContent = [
+      result.crew_bonus ? `Crew +${result.crew_bonus}` : '',
+      result.bonus ? `Conditions +${Math.round(result.bonus)}` : '',
+    ].filter(Boolean).join(' · ');
+    pilots.textContent = result.crew?.join(' · ') ?? '';
   }
   element('mission-title').textContent = title;
   element('mission-copy').textContent = description;
@@ -364,11 +388,7 @@ function connect() {
       element('display-name').value = custom;
       element('room-display-name').value = custom;
       element('room-display-name').placeholder = message.name;
-      try {
-        localStorage.setItem(nameStorage, custom);
-      } catch {
-        // The profile still applies to this connection.
-      }
+      rememberName(custom);
       renderComms();
       return;
     }
@@ -486,6 +506,7 @@ window.addEventListener('pagehide', () => {
   releaseAll();
 });
 
+element('display-name').addEventListener('input', (event) => rememberName(event.target.value));
 element('create').addEventListener('click', () => {
   const mode = document.querySelector('input[name="mode"]:checked').value;
   requestRoom('create', undefined, mode, element('crew-name').value, element('list-room').checked);
@@ -548,6 +569,17 @@ element('invite').addEventListener('click', async () => {
   }, 1700);
 });
 
+function pilotChips(names) {
+  const row = document.createElement('span');
+  row.className = 'pilot-chips';
+  for (const pilot of names) {
+    const chip = document.createElement('bdi');
+    chip.textContent = pilot;
+    row.append(chip);
+  }
+  return row;
+}
+
 function renderDirectory(board) {
   if (board.now < directoryTime) return;
   directoryTime = board.now;
@@ -560,6 +592,7 @@ function renderDirectory(board) {
       name: entry.name,
       mode: entry.mode === 'crew' ? 'Full Crew' : 'Quick Flight',
       players: inactive ? 0 : entry.players,
+      crew: inactive ? [] : (entry.crew ?? []),
       capacity: entry.capacity,
       flying: !inactive && ['countdown', 'flying', 'touchdown'].includes(entry.phase),
     };
@@ -573,7 +606,7 @@ function renderDirectory(board) {
   list.replaceChildren();
   status.hidden = rooms.length > 0;
   status.textContent = 'No listed rooms yet.';
-  for (const { code, name: roomName, mode, players, capacity, flying } of rooms) {
+  for (const { code, name: roomName, mode, players, crew, capacity, flying } of rooms) {
     const item = document.createElement('li');
     const info = document.createElement('div');
     const name = document.createElement('bdi');
@@ -581,6 +614,7 @@ function renderDirectory(board) {
     const join = document.createElement('a');
     const invite = new URL(location.href);
     invite.searchParams.set('room', code);
+    invite.hash = '';
     name.textContent = roomName;
     details.textContent = `${mode} · ${players}/${capacity} · ${flying ? 'In flight' : 'Ready'}`;
     join.className = 'utility';
@@ -589,6 +623,7 @@ function renderDirectory(board) {
     join.dataset.code = code;
     join.setAttribute('aria-label', `${join.textContent} ${roomName}`);
     info.append(name, details);
+    if (crew.length) info.append(pilotChips(crew));
     item.append(info, join);
     list.append(item);
     if (code === focused) join.focus({ preventScroll: true });
@@ -607,52 +642,82 @@ async function fetchRooms() {
   }
 }
 
+function showScoreMode(mode) {
+  scoreboardMode = mode;
+  for (const name of ['quick', 'crew']) {
+    element(`score-tab-${name}`).setAttribute('aria-pressed', name === mode);
+    element(`scores-${name}`).hidden = name !== mode;
+  }
+  const best = latestScores?.[mode]?.[0];
+  const target = element('score-target');
+  if (best) {
+    const modeLabel = mode === 'crew' ? 'Full Crew' : 'Quick Flight';
+    target.textContent = `Beat ${Math.round(best.score).toLocaleString()} in ${modeLabel}`;
+  } else {
+    target.textContent = latestScores ? 'Claim the first landing' : 'See the leaderboard';
+  }
+}
+
+function renderRankedScores(mode, scores) {
+  const list = element(`scores-${mode}`);
+  list.replaceChildren();
+  scores.slice(0, 5).forEach((score, rank) => {
+    const item = document.createElement('li');
+    item.className = 'score-entry';
+    const medal = document.createElement('span');
+    medal.className = 'score-rank';
+    medal.textContent = rank + 1;
+    medal.setAttribute('aria-label', `Rank ${rank + 1}`);
+    const info = document.createElement('div');
+    const crewName = document.createElement('bdi');
+    crewName.className = 'score-name';
+    crewName.textContent = score.name;
+    const details = document.createElement('small');
+    details.textContent = [
+      `${score.players} ${score.players === 1 ? 'pilot' : 'pilots'}`,
+      score.height ? meters(score.height) : '',
+      terrainNames[score.terrain],
+      weatherNames[score.weather],
+    ].filter(Boolean).join(' · ');
+    info.append(crewName, details);
+    if (score.crew?.length) info.append(pilotChips(score.crew));
+    const points = document.createElement('strong');
+    points.className = 'score-points';
+    points.textContent = Math.round(score.score).toLocaleString();
+    item.append(medal, info, points);
+    list.append(item);
+  });
+  if (list.children.length) return;
+  const empty = document.createElement('li');
+  empty.className = 'empty-score';
+  empty.textContent = 'The first touchdown takes the lead.';
+  list.append(empty);
+}
+
 async function fetchScores() {
   if (room || document.hidden) return;
   try {
     const response = await fetch(new URL('scores', location.href), { cache: 'no-store' });
     if (!response.ok) throw new Error('Scores are unavailable');
     const board = await response.json();
-    for (const mode of ['quick', 'crew']) {
-      const list = element(`scores-${mode}`);
-      list.replaceChildren();
-      for (const score of board[mode].slice(0, 5)) {
-        const item = document.createElement('li');
-        const row = document.createElement('div');
-        row.className = 'score-entry';
-        const crewName = document.createElement('span');
-        const points = document.createElement('strong');
-        crewName.textContent = score.name;
-        crewName.title = `${score.players} aboard`;
-        if (score.height) {
-          const details = document.createElement('small');
-          details.textContent = `${meters(score.height)} · ${terrainNames[score.terrain]} · ${weatherNames[score.weather]}`;
-          crewName.append(details);
-        }
-        points.textContent = Math.round(score.score);
-        row.append(crewName, points);
-        item.append(row);
-        list.append(item);
-      }
-      if (!list.children.length) {
-        const empty = document.createElement('li');
-        empty.className = 'empty-score';
-        empty.textContent = 'No landings yet.';
-        list.append(empty);
-      }
-    }
+    if (room) return;
+    latestScores = board;
+    for (const mode of ['quick', 'crew']) renderRankedScores(mode, board[mode]);
+    showScoreMode(scoreboardMode);
   } catch {
+    if (latestScores) return;
     for (const mode of ['quick', 'crew']) {
-      const list = element(`scores-${mode}`);
-      if (list.querySelector('.score-entry')) continue;
       const unavailable = document.createElement('li');
       unavailable.className = 'empty-score';
       unavailable.textContent = 'Scores unavailable.';
-      list.replaceChildren(unavailable);
+      element(`scores-${mode}`).replaceChildren(unavailable);
     }
   }
 }
 
+for (const mode of ['quick', 'crew']) {
+  element(`score-tab-${mode}`).addEventListener('click', () => showScoreMode(mode));
+}
 setInterval(sendFrame, 56);
 setInterval(pollChat, 800);
 setInterval(fetchScores, 12000);

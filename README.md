@@ -14,7 +14,8 @@ vectrune moon_garage.rune
 
 Open http://127.0.0.1:3000/, choose a mode, and create a room. Share the invite
 link or its eight-character code, or join a listed room directly from the
-title page. Turn off **List this room on the title screen** when creating a room
+title page. Listed rooms show the names of their seated pilots.
+Turn off **List this room on the title screen** when creating a room
 to keep it invite-only. Each room has its own crew and flight. For a
 local network game, add `--host 0.0.0.0` and share the URL using the host
 computer's LAN address. The room leader starts each flight with a shared
@@ -88,10 +89,14 @@ A successful landing earns 500 base points. The approach can earn up to
 Each bonus decreases as its reading approaches the landing limit. A successful
 landing also earns 0.5 points per meter above the 360 m starting drop. Ridges
 add 100 points, Crater adds 200, Crosswind adds 80, and Gusts add 160. The
-highest possible score is 1,810.
+solo maximum is 1,810. A successful landing adds 100 points for each
+extra pilot who was seated at liftoff and at touchdown. A full Quick Flight
+crew can score up to 2,110, and a Full Crew can score up to 2,510.
 
 The title screen ranks successful landings separately for Quick Flight and
-Full Crew and shows the conditions for each score.
+Full Crew. Each entry shows the conditions and the credited pilots, using
+the display names they had at touchdown. Joining after liftoff or spectating
+earns no crew credit. A landing with no credited pilot stays off the board.
 Crashes score zero. The leaderboard lasts for the life of the Vectrune process.
 
 ## Smoke test

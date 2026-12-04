@@ -82,9 +82,17 @@ a.utility { text-decoration: none; }
 .site-footer a { color: var(--muted); text-underline-offset: 3px; }
 .site-footer a:hover { color: var(--accent); }
 
-.hangar[data-preview="true"] canvas { height: clamp(210px, 32vh, 315px); min-height: 0; object-fit: cover; object-position: center 28%; }
-.title-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(180px, 1fr) minmax(0, 1.35fr); gap: 12px; margin-top: 14px; }
+.hangar[data-preview="true"] canvas { height: clamp(200px, 28vh, 280px); min-height: 0; object-fit: cover; object-position: center 28%; }
+.title-hero { position: absolute; inset: 0; display: flex; align-items: end; padding: clamp(18px, 4vw, 49px); background: linear-gradient(94deg, #101323df 0%, #111426a6 38%, transparent 76%); }
+.title-hero h2 { font-size: clamp(2.25rem, 6.4vw, 5rem); font-weight: 850; line-height: .99; letter-spacing: -.028em; text-wrap: balance; }
+.title-hero p { max-width: 31rem; margin: 10px 0; color: #e0e6fa; font-size: clamp(.78rem, 2vw, 1rem); }
+#score-target { display: inline-block; color: var(--accent); font: 700 .78rem var(--mono); text-underline-offset: 3px; }
+#score-target:hover { color: #f0ffc7; }
+.title-grid { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(300px, 1.4fr); grid-template-areas: "lobby scoreboard" "rooms scoreboard"; gap: 12px; margin-top: 14px; align-items: start; }
+#lobby { grid-area: lobby; }
+.room-directory { grid-area: rooms; }
 .title-panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.scoreboard { grid-area: scoreboard; align-self: stretch; background: linear-gradient(147deg, #232941, var(--surface) 54%); }
 .title-panel h2 { font-size: 1.25rem; letter-spacing: -.035em; margin-bottom: 8px; }
 .list-option { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--muted); font-size: .8rem; }
 .list-option input { accent-color: var(--accent); }
@@ -96,16 +104,30 @@ a.utility { text-decoration: none; }
 .title-panel .primary { width: 100%; margin: 9px 0 0; }
 .crew-name { display: block; margin: 12px 0 4px; color: var(--muted); font-size: .8rem; }
 .crew-name small { margin-left: 4px; color: #949bb3; }
-.scoreboard > p { color: var(--muted); font-size: .83rem; margin-bottom: 13px; }
-.score-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
-.score-columns h3 { font-size: .87rem; margin: 0 0 5px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-.score-columns ol { margin: 0; padding-left: 21px; font-size: .83rem; color: var(--muted); }
-.score-columns li { padding: 5px 0 3px 2px; }
-.score-columns .empty-score { list-style: none; margin-left: -21px; padding-left: 0; }
-.score-entry { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
-.score-entry span { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
-.score-entry strong, .flight-score { color: var(--accent); font: bold .95rem var(--mono); }
-.flight-score, .leader-wait { margin-top: 10px; }
+.scoreboard .score-intro { color: var(--muted); font-size: .85rem; margin-bottom: 14px; }
+.board-switch { display: flex; gap: 4px; padding: 4px; margin-bottom: 9px; border-radius: 8px; border: 1px solid var(--line); background: #141a2d; }
+.board-switch button { flex: 1; border: 0; border-radius: 5px; background: transparent; padding: 8px 6px; color: #cad3eb; font-size: .82rem; font-weight: 650; }
+.board-switch button[aria-pressed="true"] { color: #182019; background: var(--accent); }
+.score-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.score-list .empty-score { min-height: 95px; padding: 16px; color: #c6cee7; font-size: .87rem; border: 1px dashed #4c5976; border-radius: 8px; }
+.score-entry { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; padding: 10px; gap: 9px; background: #172034; border: 1px solid #344159; border-radius: 8px; }
+.score-entry:nth-child(1) { background: linear-gradient(105deg, #3b372b, #232d41 78%); border-color: #756c47; }
+.score-entry:nth-child(2) { border-color: #526886; }
+.score-entry:nth-child(3) { border-color: #6b554a; }
+.score-rank { display: grid; place-items: center; min-width: 27px; height: 26px; padding: 0 3px; border-radius: 6px; background: #29374f; color: #d0def6; font: 800 .8rem var(--mono); }
+.score-entry:nth-child(1) .score-rank { background: #e6bc64; color: #292117; }
+.score-entry:nth-child(2) .score-rank { background: #bbc9dc; color: #20283a; }
+.score-entry:nth-child(3) .score-rank { background: #c79272; color: #2b201b; }
+.score-name { display: block; color: var(--text); font-weight: 750; overflow-wrap: anywhere; }
+.score-entry small { display: block; color: var(--muted); font-size: .7rem; overflow-wrap: anywhere; }
+.score-points { color: var(--accent); font: 900 clamp(.92rem, 3vw, 1.35rem) var(--mono); white-space: nowrap; }
+.pilot-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.pilot-chips bdi { padding: 1px 5px; max-width: 100%; border: 1px solid #445676; border-radius: 999px; color: #dee6fa; font-size: .7rem; overflow-wrap: anywhere; }
+.flight-score { color: var(--accent); font: 900 1.03rem var(--mono); }
+.flight-score, .leader-wait { margin-top: 9px; }
+.flight-record { color: #f4d38f; margin-top: 9px; font: 800 .75rem var(--mono); }
+.flight-bonus, .flight-crew { color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+.leader-wait { margin-top: 10px; }
 .leader-wait { font-size: .78rem; color: var(--muted); }
 .mission[data-phase="countdown"] h2 { color: var(--accent); font: bold clamp(3rem, 9vw, 6rem)/1 var(--mono); }
 .mission[data-phase="landed"], .mission[data-phase="crashed"] { top: 43%; }
@@ -136,7 +158,6 @@ a.utility { text-decoration: none; }
 .condition-fields select { min-width: 0; height: 35px; border: 1px solid #596275; border-radius: 6px; background: #111525; padding: 4px 6px; color: var(--text); font: inherit; }
 .condition-fields input[type="range"] { width: 100%; height: 35px; margin: 0; accent-color: var(--accent); }
 .conditions-submit { display: flex; align-items: center; gap: 8px; }
-.score-entry small { display: block; color: var(--muted); font-size: .67rem; overflow-wrap: anywhere; }
 .cockpit { margin-top: 16px; }
 .section-line { margin-bottom: 10px; }
 .section-line h2 { font-size: 1.05rem; letter-spacing: -.02em; }
@@ -162,11 +183,6 @@ a.utility { text-decoration: none; }
 kbd { border: 1px solid #596275; border-radius: 4px; padding: 3px 4px; font: 10px var(--mono); color: #e2e9ff; align-self: flex-start; }
 .caption { margin-top: 10px; }
 
-@media (max-width: 960px) {
-  .title-grid { grid-template-columns: 1fr 1fr; }
-  .scoreboard { grid-column: 1 / -1; }
-}
-
 @media (max-width: 760px) {
   main { display: flex; flex-direction: column; width: calc(100% - 28px); padding-top: 14px; }
   .flight-layout[data-room="true"] { display: contents; }
@@ -174,7 +190,7 @@ kbd { border: 1px solid #596275; border-radius: 4px; padding: 3px 4px; font: 10p
   .site-footer { order: 3; }
   .chat-log { max-height: 185px; }
   .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .title-grid { grid-template-columns: 1fr; }
+  .title-grid { grid-template-columns: 1fr; grid-template-areas: "lobby" "rooms" "scoreboard"; }
   .hangar canvas { aspect-ratio: auto; min-height: 320px; object-fit: fill; }
   .telemetry { inset: 8px 8px auto; flex-wrap: wrap; }
   .telemetry > div { min-width: 0; flex: 0 1 calc((100% - 18px) / 4); padding: 6px; }

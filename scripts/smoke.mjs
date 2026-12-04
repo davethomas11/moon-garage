@@ -123,7 +123,8 @@ try {
   assert.equal(listing.capacity, 4);
   assert.equal(listing.expires - listing.seen, 300_000);
   assert.ok(!directory.rooms.some((entry) => entry.code === other.room.code), 'invite-only room stays off the directory');
-  assert.ok(!('crew' in listing) && !('chat_id' in listing), 'directory only gives public room details');
+  assert.deepEqual(listing.crew, [first.profile.name]);
+  assert.ok(!('names' in listing) && !('chat_id' in listing), 'directory only gives public room details');
   console.log('PASS title-page room metadata, five-minute idle timer, and invite-only choice');
   await until(() => otherWing.room.names[other.id] === 'Taylor' &&
     other.room.names[otherWing.id] === 'Casey', 'both crew names reach the roster');
@@ -191,7 +192,7 @@ try {
   await until(() => controlsAre(first.room, 1), 'all solo controls');
   first.buttons = {};
 
-  const second = await join(first.room.code.toUpperCase());
+  const second = await join(first.room.code.toUpperCase(), undefined, undefined, 'Morgan');
   await until(() => first.room.crew[1] === second.id, 'second seat');
   first.buttons = { right: true, pad: true };
   second.buttons = { left: true, brake: true };
@@ -237,15 +238,24 @@ try {
   first.buttons = {};
   await until(() => second.room.flight.y >= 395, 'approach to the pad', 14000);
   second.buttons = { brake: true };
+  await until(() => first.room.flight.y >= first.room.ground - 14 && first.room.flight.vy < 32, 'late approach');
+  const lateCrew = await join(first.room.code, undefined, undefined, 'Late pilot');
+  await until(() => first.room.crew.includes(lateCrew.id), 'late pilot gets a seat in flight');
   await until(() => first.room.phase === 'touchdown' || first.room.phase === 'crashed', 'touchdown', 15000);
   assert.equal(first.room.phase, 'touchdown', first.room.reason);
   assert.ok(first.room.clock - first.room.start_at >= 8000, 'longer descent before touchdown');
   await until(() => first.room.phase === 'touchdown' && first.room.flight.y < first.room.ground - 2, 'visible gear bounce');
   await until(() => second.room.phase === 'landed', 'landing seen by second player');
-  const quickScore = second.room.result.score;
-  assert.ok(quickScore >= 500 && quickScore <= 1000);
+  const quickResult = second.room.result;
+  const quickScore = quickResult.score;
+  const quickCrew = ['Morgan', first.profile.name];
+  assert.equal(quickResult.crew_bonus, 100);
+  assert.deepEqual(quickResult.crew, quickCrew);
+  assert.equal(quickResult.record, true);
+  assert.ok(quickScore >= 600 && quickScore <= 1100);
+  leave(lateCrew);
   const afterQuick = await (await fetch(`${base}/scores`)).json();
-  assert.deepEqual(afterQuick, { quick: [{ name: 'Lunar Mechanics', players: 2, score: quickScore, height: 360, terrain: 'flat', weather: 'off' }], crew: [] });
+  assert.deepEqual(afterQuick, { quick: [{ name: 'Lunar Mechanics', players: 2, crew: quickCrew, crew_bonus: 100, score: quickScore, height: 360, terrain: 'flat', weather: 'off' }], crew: [] });
   console.log('PASS solo, two-, three- and four-player controls, spectating, reassigning, crash and co-op landing');
   leave(first);
   leave(second);
@@ -310,12 +320,15 @@ try {
   await until(() => visitor.room.phase === 'landed', 'landing seen by ninth player');
   const crewScore = visitor.room.result.score;
   assert.equal(visitor.room.result.bonus, 220);
-  assert.ok(crewScore >= 720 && crewScore <= 1220);
-  assert.ok(crewScore - visitor.room.result.bonus <= 1000);
+  assert.equal(visitor.room.result.crew_bonus, 700);
+  assert.ok(crewScore >= 1420 && crewScore <= 1920);
+  assert.ok(crewScore - visitor.room.result.bonus - visitor.room.result.crew_bonus <= 1000);
+  const landingCrew = [...fullCrew.slice(1), captain].map((pilot) => pilot.profile.name);
+  assert.deepEqual(visitor.room.result.crew, landingCrew);
   const finalScores = await (await fetch(`${base}/scores`)).json();
   assert.deepEqual(finalScores, {
     quick: afterQuick.quick,
-    crew: [{ name: 'Night Shift', players: 8, score: crewScore, height: 600, terrain: 'ridge', weather: 'off' }],
+    crew: [{ name: 'Night Shift', players: 8, crew: landingCrew, crew_bonus: 700, score: crewScore, height: 600, terrain: 'ridge', weather: 'off' }],
   });
   console.log('PASS leader-only starts and handoff, countdown, longer descent, gear bounce, and scores');
   console.log('PASS 1–8 balanced seats, eight simultaneous controls, directional pad, gear check, and full-crew landing');
