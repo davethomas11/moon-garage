@@ -37,6 +37,16 @@ const weatherNames = { off: 'Calm', crosswind: 'Crosswind', gusts: 'Gusts' };
 const meters = (distance) => `${Math.round(distance).toLocaleString()} m`;
 let inviteCode = new URL(location.href).searchParams.get('room') ?? '';
 let roomPending = false;
+let profilePending = false;
+let chatPending = false;
+let chatSeq = -1;
+const chatRows = new Map();
+const nameStorage = 'moon-garage-display-name';
+try {
+  element('display-name').value = localStorage.getItem(nameStorage) ?? '';
+} catch {
+  // The room still works when the browser disables local storage.
+}
 element('room-code').value = inviteCode;
 
 function sendFrame() {
@@ -82,26 +92,52 @@ function changeInput(source, control, down) {
   sendFrame();
 }
 
+function crewName(id) {
+  return id ? room?.names?.[id] || `Pilot ${id.slice(0, 4)}` : '';
+}
+
+function renderNamedRoster(crew) {
+  const roster = element('room-roster');
+  roster.replaceChildren();
+  crew.forEach((id, index) => {
+    const item = document.createElement('li');
+    const name = document.createElement('bdi');
+    const seat = document.createElement('small');
+    name.textContent = crewName(id);
+    const leader = id === room.leader;
+    item.dataset.leader = leader;
+    seat.textContent = `#${index + 1}${leader ? ' · lead' : ''}`;
+    item.append(name, seat);
+    roster.append(item);
+  });
+}
+
 function renderRoster() {
   const crew = room?.crew ?? [];
   const seatIndex = playerId ? crew.indexOf(playerId) : -1;
   const count = crew.length;
   const capacity = room?.capacity ?? 4;
   const mode = room?.mode ?? 'quick';
-  const signature = JSON.stringify([playerId, crew, mode, room?.leader]);
+  const signature = JSON.stringify([playerId, crew, mode, room?.leader, room?.names]);
   if (signature !== rosterSignature) {
     rosterSignature = signature;
-    releaseAll();
-    owned = new Set();
+    const nextOwned = new Set();
     element('flight-mode').textContent = mode === 'crew' ? 'Full Crew' : 'Quick Flight';
     buttons.forEach((button) => {
       const owner = room?.owners[button.dataset.control];
       button.hidden = button.dataset.mode !== undefined && button.dataset.mode !== mode;
       const mine = owner !== undefined && owner === seatIndex;
-      if (mine) owned.add(button.dataset.control);
+      if (mine) nextOwned.add(button.dataset.control);
       button.dataset.owned = mine;
-      button.querySelector('.owner').textContent = mine ? 'Yours' : owner === undefined ? '' : `Seat ${owner + 1}`;
+      const name = owner === undefined ? '' : crewName(crew[owner]);
+      const label = owner === undefined ? '' : mine ? 'Yours' : `${name} · #${owner + 1}`;
+      const ownerLabel = button.querySelector('.owner');
+      ownerLabel.textContent = label;
+      ownerLabel.title = label;
     });
+    if ([...held.values()].some((control) => !nextOwned.has(control))) releaseAll();
+    owned = nextOwned;
+    renderNamedRoster(crew);
     seats.forEach((seat, index) => {
       seat.hidden = index >= capacity;
       seat.dataset.filled = Boolean(crew[index]);
@@ -113,7 +149,7 @@ function renderRoster() {
     });
     const connected = socket?.readyState === WebSocket.OPEN && Boolean(playerId);
     const leaderIndex = crew.indexOf(room?.leader);
-    const leader = leaderIndex >= 0 ? leaderIndex === seatIndex ? ' · You lead' : ` · Seat ${leaderIndex + 1} leads` : '';
+    const leader = leaderIndex >= 0 ? leaderIndex === seatIndex ? ' · You lead' : ` · ${crewName(crew[leaderIndex])} leads` : '';
     element('crew-status').textContent = !connected ? 'Waiting for a connection…'
       : seatIndex >= 0 ? `Seat ${seatIndex + 1} · ${count}/${capacity} players${leader}`
       : count === capacity ? `Spectating · ${count}/${capacity} players${leader}` : 'Claiming a seat…';
@@ -142,7 +178,7 @@ function requestRoom(kind, code, mode, name) {
   if (socket?.readyState !== WebSocket.OPEN || !playerId || roomPending) return;
   roomPending = true;
   element('lobby-status').textContent = kind === 'create' ? 'Creating room…' : 'Joining room…';
-  socket.send(JSON.stringify({ kind, code, mode, name }));
+  socket.send(JSON.stringify({ kind, code, mode, name, username: element('display-name').value }));
   renderRoom();
 }
 
@@ -180,6 +216,75 @@ function renderConditions() {
   element('condition-bonus').textContent = `+${Math.round(bonus)} points`;
 }
 
+function renderComms() {
+  const connected = Boolean(room && socket?.readyState === WebSocket.OPEN);
+  element('comms').hidden = !room;
+  element('flight-layout').dataset.room = Boolean(room);
+  element('room-display-name').disabled = !connected || profilePending;
+  element('save-display-name').disabled = !connected || profilePending;
+  element('chat-input').disabled = !connected;
+  element('chat-input').readOnly = chatPending;
+  element('chat-send').disabled = !connected || chatPending || !element('chat-input').value.trim();
+}
+
+function resetChat() {
+  chatSeq = -1;
+  chatPending = false;
+  profilePending = false;
+  chatRows.clear();
+  element('chat-messages').replaceChildren();
+  element('chat-empty').hidden = false;
+  element('chat-status').textContent = '';
+}
+
+function pollChat() {
+  if (room && socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 2048) {
+    socket.send(JSON.stringify({ kind: 'chat_history', since: chatSeq }));
+  }
+}
+
+function showChat(packet) {
+  if (!room || packet.seq === chatSeq) return;
+  if (packet.seq < chatSeq) {
+    chatRows.clear();
+    element('chat-messages').replaceChildren();
+  }
+  chatSeq = packet.seq;
+  const log = element('chat-log');
+  const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 28;
+  const messages = element('chat-messages');
+  const ids = new Set(packet.messages.map((entry) => entry.seq));
+  const people = new Map();
+  for (const entry of packet.messages) {
+    if (!people.has(entry.name)) people.set(entry.name, new Set());
+    people.get(entry.name).add(entry.sender);
+  }
+  for (const [id, row] of chatRows) {
+    if (!ids.has(id)) {
+      row.remove();
+      chatRows.delete(id);
+    }
+  }
+  for (const entry of packet.messages) {
+    let row = chatRows.get(entry.seq);
+    if (!row) {
+      row = document.createElement('li');
+      row.dataset.you = entry.sender === playerId;
+      const name = document.createElement('bdi');
+      const body = document.createElement('p');
+      body.dir = 'auto';
+      body.textContent = entry.text;
+      row.append(name, body);
+      messages.append(row);
+      chatRows.set(entry.seq, row);
+    }
+    const label = people.get(entry.name).size > 1 ? `${entry.name} · ${entry.sender.slice(0, 4)}` : entry.name;
+    if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
+  }
+  element('chat-empty').hidden = packet.messages.length > 0;
+  if (follow) log.scrollTop = log.scrollHeight;
+}
+
 function renderRoom() {
   element('title-view').hidden = Boolean(room);
   element('flight-deck').dataset.preview = !room;
@@ -188,6 +293,7 @@ function renderRoom() {
   element('join').disabled = !playerId || roomPending;
   if (room && !copyTimer) element('invite').textContent = `Copy invite · ${room.code.toUpperCase()}`;
   renderConditions();
+  renderComms();
   renderRoster();
   const phase = room?.phase ?? 'ready';
   const mission = element('mission');
@@ -250,6 +356,31 @@ function connect() {
       else renderRoom();
       return;
     }
+    if (message.type === 'profile') {
+      profilePending = false;
+      const custom = message.custom ? message.name : '';
+      element('display-name').value = custom;
+      element('room-display-name').value = custom;
+      element('room-display-name').placeholder = message.name;
+      try {
+        localStorage.setItem(nameStorage, custom);
+      } catch {
+        // The profile still applies to this connection.
+      }
+      renderComms();
+      return;
+    }
+    if (message.type === 'chat') {
+      showChat(message);
+      return;
+    }
+    if (message.type === 'chat_ack' || message.type === 'chat_error') {
+      chatPending = false;
+      if (message.type === 'chat_ack') element('chat-input').value = '';
+      element('chat-status').textContent = message.message ?? '';
+      renderComms();
+      return;
+    }
     if (message.type === 'settings_error') {
       conditionsPending = false;
       element('conditions-note').textContent = message.message;
@@ -259,6 +390,7 @@ function connect() {
     if (message.type === 'room_error') {
       roomPending = false;
       room = undefined;
+      resetChat();
       conditionsSignature = '';
       conditionsDirty = false;
       conditionsPending = false;
@@ -281,6 +413,7 @@ function connect() {
       element('lobby-status').textContent = '';
       syncRoomUrl(room.code);
       sendFrame();
+      pollChat();
     }
     roomAt = performance.now();
     if (room.phase !== previous?.phase) phaseAt = previous ? roomAt : roomAt - 10000;
@@ -301,6 +434,7 @@ function connect() {
     audio.engines(silent);
     playerId = undefined;
     room = undefined;
+    resetChat();
     conditionsSignature = '';
     conditionsDirty = false;
     conditionsPending = false;
@@ -324,7 +458,12 @@ for (const button of buttons) {
     button.addEventListener(end, (event) => changeInput(event.pointerId, button.dataset.control, false));
   }
 }
+const editsText = (node) => node instanceof Element && node.closest('input, textarea, select, [contenteditable]');
+window.addEventListener('focusin', (event) => {
+  if (editsText(event.target)) releaseAll();
+});
 window.addEventListener('keydown', (event) => {
+  if (editsText(event.target)) return;
   const control = inputByKey[event.code];
   if (!control || event.ctrlKey || event.metaKey || event.altKey || !owned.has(control) || room?.phase !== 'flying') return;
   if (event.code === 'Space' && event.target.closest?.('.utility')) return;
@@ -351,6 +490,22 @@ element('create').addEventListener('click', () => {
 element('join-form').addEventListener('submit', (event) => {
   event.preventDefault();
   requestRoom('join', element('room-code').value.trim());
+});
+element('profile-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (element('save-display-name').disabled) return;
+  profilePending = true;
+  socket.send(JSON.stringify({ kind: 'profile', username: element('room-display-name').value }));
+  renderComms();
+});
+element('chat-input').addEventListener('input', renderComms);
+element('chat-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (element('chat-send').disabled) return;
+  chatPending = true;
+  element('chat-status').textContent = '';
+  socket.send(JSON.stringify({ kind: 'chat', text: element('chat-input').value }));
+  renderComms();
 });
 element('conditions').addEventListener('input', () => {
   const draft = draftConditions();
@@ -437,6 +592,7 @@ async function fetchScores() {
 }
 
 setInterval(sendFrame, 56);
+setInterval(pollChat, 800);
 setInterval(fetchScores, 12000);
 fetchScores();
 connect();

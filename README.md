@@ -19,6 +19,17 @@ computer's LAN address. The room leader starts each flight with a shared
 three-second countdown. Control rotation keeps the same leader. If the
 leader leaves, the next occupied seat takes over.
 
+## Crew names and room chat
+
+Enter a display name before creating or joining a room, or use **Set name**
+in the room. The browser remembers the last name on that browser. Crew names
+appear beside seat numbers and on the shared controls. Players who leave the
+field blank get a pilot tag.
+
+Use **Room chat** to coordinate before or during a flight. Chat stays within
+the room and keeps up to 40 recent messages in memory. Rooms, chat, and
+leaderboard scores reset when the server restarts.
+
 ## Flight conditions
 
 The leader can apply new conditions between flights. The drop height ranges
@@ -93,8 +104,8 @@ Set `VECTRUNE_BIN` to test a specific executable. The test starts its own
 server, tests simultaneous flights in separate rooms, and lands in both Quick
 Flight and Full Crew. It also checks leader permissions and handoff, the
 countdown, touchdown bounce, score reporting, reassignments, and spectators.
-It also verifies leader-only settings, wind force, rail limits, and a scored
-600 m landing over ridged terrain.
+It also verifies room-only chat, renaming, leader-only settings, wind force,
+rail limits, and a scored 600 m landing over ridged terrain.
 
 ## Host behind a reverse proxy
 

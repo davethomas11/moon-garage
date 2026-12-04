@@ -24,26 +24,51 @@
       </div>
     </header>
 
-    <section id="flight-deck" class="hangar" data-preview="true" aria-label="Flight deck">
-      <canvas id="hangar" width="960" height="540" aria-label="The ship and moving landing pad"></canvas>
-      <div id="telemetry" class="telemetry" aria-label="Flight readings" hidden>
-        <div><span>Fuel</span><strong id="fuel">100%</strong><meter id="fuel-meter" min="0" max="100" value="100" aria-label="Fuel"></meter></div>
-        <div><span>Descent</span><strong id="descent">5 <small>m/s</small></strong></div>
-        <div><span>Tilt</span><strong id="tilt">10°</strong></div>
-        <div><span>Time</span><strong id="clock">1:30</strong></div>
-        <div><span>Altitude</span><strong id="altitude">360 m</strong></div>
-        <div><span>Wind</span><strong id="wind">Calm</strong></div>
-        <div id="gear-readout" hidden><span>Gear</span><strong id="gear-status">Up</strong></div>
-      </div>
-      <div id="mission" class="mission" hidden>
-        <p id="round" class="round">Flight 01</p>
-        <h2 id="mission-title">Ready for descent?</h2>
-        <p id="mission-copy">Line up over the pad. Brake before touchdown.</p>
-        <p id="flight-score" class="flight-score" hidden></p>
-        <p id="leader-wait" class="leader-wait" hidden>Waiting for the room leader to start.</p>
-        <button id="launch" type="button" disabled>Launch flight</button>
-      </div>
-    </section>
+    <div id="flight-layout" class="flight-layout">
+      <section id="flight-deck" class="hangar" data-preview="true" aria-label="Flight deck">
+        <canvas id="hangar" width="960" height="540" aria-label="The ship and moving landing pad"></canvas>
+        <div id="telemetry" class="telemetry" aria-label="Flight readings" hidden>
+          <div><span>Fuel</span><strong id="fuel">100%</strong><meter id="fuel-meter" min="0" max="100" value="100" aria-label="Fuel"></meter></div>
+          <div><span>Descent</span><strong id="descent">5 <small>m/s</small></strong></div>
+          <div><span>Tilt</span><strong id="tilt">10°</strong></div>
+          <div><span>Time</span><strong id="clock">1:30</strong></div>
+          <div><span>Altitude</span><strong id="altitude">360 m</strong></div>
+          <div><span>Wind</span><strong id="wind">Calm</strong></div>
+          <div id="gear-readout" hidden><span>Gear</span><strong id="gear-status">Up</strong></div>
+        </div>
+        <div id="mission" class="mission" hidden>
+          <p id="round" class="round">Flight 01</p>
+          <h2 id="mission-title">Ready for descent?</h2>
+          <p id="mission-copy">Line up over the pad. Brake before touchdown.</p>
+          <p id="flight-score" class="flight-score" hidden></p>
+          <p id="leader-wait" class="leader-wait" hidden>Waiting for the room leader to start.</p>
+          <button id="launch" type="button" disabled>Launch flight</button>
+        </div>
+      </section>
+
+      <aside id="comms" class="comms" hidden aria-labelledby="chat-title">
+        <h2 id="chat-title">Room chat</h2>
+        <form id="profile-form" class="profile-form">
+          <label for="room-display-name">Your name</label>
+          <div class="comms-row">
+            <input id="room-display-name" type="text" maxlength="24" autocomplete="nickname" placeholder="Pilot name">
+            <button id="save-display-name" class="utility" type="submit">Set name</button>
+          </div>
+        </form>
+        <ul id="room-roster" class="room-roster" aria-label="Seated crew"></ul>
+        <div id="chat-log" class="chat-log" role="log" aria-label="Recent room messages" aria-live="polite">
+          <p id="chat-empty">No messages yet.</p>
+          <ol id="chat-messages"></ol>
+        </div>
+        <form id="chat-form">
+          <div class="comms-row">
+            <input id="chat-input" type="text" maxlength="160" aria-label="Chat message" autocomplete="off" placeholder="Message your crew">
+            <button id="chat-send" class="utility" type="submit" disabled>Send</button>
+          </div>
+          <p id="chat-status" role="status"></p>
+        </form>
+      </aside>
+    </div>
 
     <div id="title-view" class="title-grid">
       <section id="lobby" class="title-panel" aria-labelledby="lobby-title">
@@ -53,6 +78,8 @@
           <label><input type="radio" name="mode" value="quick" checked><span><strong>Quick Flight</strong><small>1–4 players · 4 controls</small></span></label>
           <label><input type="radio" name="mode" value="crew"><span><strong>Full Crew</strong><small>1–8 players · 8 controls</small></span></label>
         </fieldset>
+        <label class="crew-name" for="display-name">Your name <small>Optional</small></label>
+        <input id="display-name" type="text" maxlength="24" autocomplete="nickname" placeholder="Pilot name">
         <label class="crew-name" for="crew-name">Crew name <small>Optional</small></label>
         <input id="crew-name" type="text" maxlength="24" autocomplete="off" placeholder="Moon Crew">
         <button id="create" class="primary" type="button" disabled>Create room</button>
@@ -170,6 +197,7 @@
       </div>
     </section>
     <p id="help" class="caption" hidden>Hold a key or button to use it. Controls split as friends join and rotate after each flight.</p>
+    <footer class="site-footer"><a href="https://vectrune.com/" target="_blank" rel="noopener noreferrer">Built with Vectrune</a></footer>
   </main>
 </body>
 </html>

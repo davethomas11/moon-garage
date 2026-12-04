@@ -29,7 +29,7 @@ function controlsAre(room, value) {
   return Object.keys(room.owners).every((control) => room.active[control] === value);
 }
 
-async function join(code, mode = 'quick', name) {
+async function join(code, mode = 'quick', name, username) {
   const player = { socket: new WebSocket(`ws://127.0.0.1:${port}/ws`), buttons: {}, receivedCodes: new Set(), countdown: [] };
   clients.push(player);
   player.socket.addEventListener('message', ({ data }) => {
@@ -46,9 +46,13 @@ async function join(code, mode = 'quick', name) {
     }
     if (message.type === 'room_error') player.error = message.message;
     if (message.type === 'settings_error') player.settingsError = message.message;
+    if (message.type === 'profile') player.profile = message;
+    if (message.type === 'chat') player.chat = message;
+    if (message.type === 'chat_error') player.chatError = message.message;
+    if (message.type === 'chat_ack') player.ack = (player.ack ?? 0) + 1;
   });
   await until(() => player.id, 'WebSocket welcome');
-  player.socket.send(JSON.stringify(code ? { kind: 'join', code } : { kind: 'create', mode, name }));
+  player.socket.send(JSON.stringify(code ? { kind: 'join', code, username } : { kind: 'create', mode, name, username }));
   await until(() => {
     if (player.error) throw new Error(player.error);
     return player.room;
@@ -97,16 +101,48 @@ try {
     if (!healthy) await delay(50);
   }
   assert.ok(healthy, 'health endpoint responds');
-  assert.match(await (await fetch(base)).text(), /<title>Moon Garage<\/title>/);
+  const page = await (await fetch(base)).text();
+  assert.match(page, /<title>Moon Garage<\/title>/);
+  assert.match(page, /href="https:\/\/vectrune\.com\/"[^>]*>Built with Vectrune<\/a>/);
   assert.ok((await fetch(`${base}/garage.js`)).ok);
 
   const first = await join(undefined, 'quick', 'Lunar Mechanics');
   await until(() => first.room.crew[0] === first.id, 'solo seat');
-  const other = await join();
+  assert.match(first.profile.name, /^Pilot [a-f0-9]{4}$/);
+  const other = await join(undefined, 'quick', undefined, '  Taylor  ');
   await until(() => other.room.crew[0] === other.id, 'second room seat');
-  const otherWing = await join(other.room.code);
+  const otherWing = await join(other.room.code, undefined, undefined, 'Casey');
   await until(() => other.room.crew[1] === otherWing.id, 'wingmate in the second room');
   assert.notEqual(first.room.code, other.room.code);
+  await until(() => otherWing.room.names[other.id] === 'Taylor' &&
+    other.room.names[otherWing.id] === 'Casey', 'both crew names reach the roster');
+  other.socket.send(JSON.stringify({
+    kind: 'chat', code: first.room.code, sender: otherWing.id, name: 'Fake',
+    text: '  <b>Slide pad left</b>  ',
+  }));
+  await until(() => other.ack === 1, 'chat acknowledgment');
+  otherWing.socket.send(JSON.stringify({ kind: 'chat_history', since: -1 }));
+  await until(() => otherWing.chat?.messages.length === 1, 'peer receives room chat');
+  assert.deepEqual(otherWing.chat.messages[0], {
+    seq: 1, sender: other.id, name: 'Taylor', text: '<b>Slide pad left</b>',
+  });
+  first.socket.send(JSON.stringify({ kind: 'chat_history', code: other.room.code, since: -1 }));
+  await until(() => first.chat, 'separate room chat response');
+  assert.deepEqual(first.chat.messages, []);
+  otherWing.socket.send(JSON.stringify({ kind: 'profile', username: '  Casey T.  ' }));
+  await until(() => other.room.names[otherWing.id] === 'Casey T.', 'updated display name');
+  otherWing.socket.send(JSON.stringify({ kind: 'chat', text: 'x'.repeat(190) }));
+  await until(() => otherWing.ack === 1, 'renamed pilot posts');
+  assert.equal(otherWing.chat.messages[1].text.length, 160);
+  assert.equal(otherWing.chat.messages[1].name, 'Casey T.');
+  otherWing.socket.send(JSON.stringify({ kind: 'chat', text: 'again' }));
+  await until(() => otherWing.chatError, 'chat post rate limit');
+  const late = await join(other.room.code, undefined, undefined, 'Jordan');
+  late.socket.send(JSON.stringify({ kind: 'chat_history', since: -1 }));
+  await until(() => late.chat?.messages.length === 2, 'late joiner receives history');
+  leave(late);
+  await until(() => other.room.crew.length === 2, 'late joiner leaves');
+  console.log('PASS named crew, renaming, bounded plain-text chat, late join, and room isolation');
   assert.equal(otherWing.room.leader, other.id);
   otherWing.launch = true;
   await delay(500);

@@ -10,6 +10,7 @@ run:
     memory.set scores_crew scores
 
 @Values
+empty_chat = {"type":"chat","seq":0,"messages":[]}
 off = {"left": 0, "right": 0, "brake": 0, "pad": 0, "boost": 0, "pad_left": 0, "pad_right": 0, "trim": 0, "gear": 0}
 quick_layouts = [{}, {"left":0,"right":0,"brake":0,"pad":0}, {"left":0,"right":1,"brake":0,"pad":1}, {"left":0,"right":1,"brake":2,"pad":0}, {"left":0,"right":1,"brake":2,"pad":3}]
 crew_layouts = [{}, {"left":0,"right":0,"brake":0,"boost":0,"pad_left":0,"pad_right":0,"trim":0,"gear":0}, {"left":0,"right":0,"brake":0,"boost":0,"pad_left":1,"pad_right":1,"trim":1,"gear":1}, {"left":0,"right":0,"brake":0,"boost":1,"pad_left":1,"pad_right":1,"trim":2,"gear":2}, {"left":0,"right":0,"brake":1,"boost":1,"pad_left":2,"pad_right":2,"trim":3,"gear":3}, {"left":0,"right":0,"brake":1,"boost":1,"pad_left":2,"pad_right":2,"trim":3,"gear":4}, {"left":0,"right":0,"brake":1,"boost":1,"pad_left":2,"pad_right":3,"trim":4,"gear":5}, {"left":0,"right":0,"brake":1,"boost":2,"pad_left":3,"pad_right":4,"trim":5,"gear":6}, {"left":0,"right":1,"brake":2,"boost":3,"pad_left":4,"pad_right":5,"trim":6,"gear":7}]
@@ -44,8 +45,15 @@ on_connect:
     id = ws.id
     session = "connection:"
     session += id
-    empty = ""
-    memory.set session empty --key-from-context
+    id_parts = str.split id "-"
+    tag = id_parts.[0]
+    tag_letters = str.split tag ""
+    short_tag = list.slice tag_letters 1 5
+    suffix = str.join short_tag ""
+    fallback = "Pilot "
+    fallback += suffix
+    binding = {"code": "", "name": fallback, "fallback": fallback, "custom": false, "last_chat": 0}
+    memory.set session binding --key-from-context
     welcome = { "type": "welcome", "id": id }
     ws.send /ws id welcome
 on_disconnect:
@@ -59,8 +67,22 @@ on_message:
     id = ws.id
     session = "connection:"
     session += id
-    code = memory.get session --key-from-context
+    binding = memory.get session --key-from-context
+    code = binding.code
     frame = parse-json body
+    if frame.kind == "join" or frame.kind == "create" or frame.kind == "profile":
+        username = binding.fallback
+        custom = false
+        if frame.username != null:
+            raw_username = str.trim frame.username
+            if raw_username != "":
+                name_letters = str.split raw_username ""
+                name_limit = list.slice name_letters 1 25
+                username = str.join name_limit ""
+                custom = true
+        binding.name = username
+        binding.custom = custom
+        profile = {"type": "profile", "name": username, "custom": custom}
     if code == "":
         if frame.kind == "create":
             token = uuid.v4
@@ -81,10 +103,12 @@ on_message:
                     letters = str.split requested_name ""
                     limited = list.slice letters 1 25
                     name = str.join limited ""
-            room = { "type": "room", "code": code, "mode": mode, "capacity": capacity, "owners": {}, "seq": 0, "round": 0, "phase": "ready", "crew": [], "name": name, "leader": "", "start_at": 0, "countdown": 0, "settle_at": 0, "result": null, "best": 0, "settings": default_settings, "terrain": flat_terrain, "ground": 454, "wind": 0, "wind_dir": 1, "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "touched": now_ms, "flight": launch_flight, "active": off, "reason": "" }
+            room = { "type": "room", "code": code, "chat_id": token, "names": {}, "mode": mode, "capacity": capacity, "owners": {}, "seq": 0, "round": 0, "phase": "ready", "crew": [], "name": name, "leader": "", "start_at": 0, "countdown": 0, "settle_at": 0, "result": null, "best": 0, "settings": default_settings, "terrain": flat_terrain, "ground": 454, "wind": 0, "wind_dir": 1, "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "touched": now_ms, "flight": launch_flight, "active": off, "reason": "" }
             created = memory.cas key null room --key-from-context --ttl 1800
             if created:
-                memory.set session code --key-from-context
+                binding.code = code
+                memory.set session binding --key-from-context
+                ws.send /ws id profile
                 ws.send /ws id room
             else:
                 message = { "type": "room_error", "message": "Try creating the room again." }
@@ -97,13 +121,15 @@ on_message:
             room = null
             room = memory.get key --key-from-context
             if room != null:
-                memory.set session code --key-from-context
+                binding.code = code
+                memory.set session binding --key-from-context
+                ws.send /ws id profile
                 ws.send /ws id room
             else:
                 message = { "type": "room_error", "message": "That room could not be found. Check the invite code." }
                 ws.send /ws id message
         respond 204 ""
-    if frame.kind != "frame" and frame.kind != "settings":
+    if frame.kind != "frame" and frame.kind != "settings" and frame.kind != "profile" and frame.kind != "chat" and frame.kind != "chat_history":
         respond 204 ""
 
     key = "room:"
@@ -111,13 +137,66 @@ on_message:
     previous = null
     previous = memory.get key --key-from-context
     if previous == null:
-        empty = ""
-        memory.set session empty --key-from-context
+        binding.code = ""
+        binding.last_chat = 0
+        memory.set session binding --key-from-context
         memory.del id --key-from-context
         message = { "type": "room_error", "message": "This room expired. Create or join another room." }
         ws.send /ws id message
         respond 204 ""
     now_ms = now millis
+    if frame.kind == "profile":
+        memory.set session binding --key-from-context
+        ws.send /ws id profile
+        respond 204 ""
+    if frame.kind == "chat" or frame.kind == "chat_history":
+        # The socket binding selects the room. A client cannot name another room
+        # or attribute a message to a different connection.
+        chat_key = "chat:"
+        chat_key += previous.chat_id
+        history = null
+        history = memory.get chat_key --key-from-context
+        if history == null:
+            created_chat = memory.cas chat_key null empty_chat --key-from-context --ttl 1800
+            history = empty_chat
+            if not created_chat:
+                history = memory.get chat_key --key-from-context
+        if frame.kind == "chat_history":
+            if history.seq != frame.since:
+                ws.send /ws id history
+            respond 204 ""
+        since_post = now_ms - binding.last_chat
+        if since_post < 750:
+            chat_error = {"type": "chat_error", "message": "Wait a moment before sending another message."}
+            ws.send /ws id chat_error
+            respond 204 ""
+        if frame.text == null:
+            respond 204 ""
+        raw_text = str.trim frame.text
+        if raw_text == "":
+            chat_error = {"type": "chat_error", "message": "Enter a message first."}
+            ws.send /ws id chat_error
+            respond 204 ""
+        letters = str.split raw_text ""
+        limited = list.slice letters 1 161
+        text = str.join limited ""
+        number = history.seq + 1
+        entry = {"seq": number, "sender": id, "name": binding.name, "text": text}
+        messages = history.messages
+        append messages entry
+        recent = list.slice messages -40
+        update = {"type": "chat", "seq": number, "messages": recent}
+        saved = memory.cas chat_key history update --key-from-context --ttl 1800
+        if saved:
+            binding.last_chat = now_ms
+            memory.set session binding --key-from-context
+            ack = {"type": "chat_ack"}
+            ws.send /ws id ack
+            ws.send /ws id update
+        else:
+            chat_error = {"type": "chat_error", "message": "Chat changed at the same time. Send your message again."}
+            ws.send /ws id chat_error
+        respond 204 ""
     if frame.kind == "settings":
         if id != previous.leader or (previous.phase != "ready" and previous.phase != "landed" and previous.phase != "crashed"):
             failure = {"type": "settings_error", "message": "The room leader can change conditions between flights."}
@@ -172,6 +251,7 @@ on_message:
         respond 204 ""
     input = off
     input.seen = now_ms
+    input.username = binding.name
     if frame.left === true:
         input.left = 1
     if frame.right === true:
@@ -194,6 +274,7 @@ on_message:
 
     room = previous
     crew = []
+    names = {}
     pilots = []
     previous_count = previous.crew.length
     # Native run blocks have no loop. Read each occupied slot in order and
@@ -204,6 +285,7 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
+            names.[candidate] = sample.username
             append pilots sample
     if previous_count > 1:
         candidate = previous.crew.[1]
@@ -211,6 +293,7 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
+            names.[candidate] = sample.username
             append pilots sample
     if previous_count > 2:
         candidate = previous.crew.[2]
@@ -218,6 +301,7 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
+            names.[candidate] = sample.username
             append pilots sample
     if previous_count > 3:
         candidate = previous.crew.[3]
@@ -225,6 +309,7 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
+            names.[candidate] = sample.username
             append pilots sample
     if previous_count > 4:
         candidate = previous.crew.[4]
@@ -232,6 +317,7 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
+            names.[candidate] = sample.username
             append pilots sample
     if previous_count > 5:
         candidate = previous.crew.[5]
@@ -239,6 +325,7 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
+            names.[candidate] = sample.username
             append pilots sample
     if previous_count > 6:
         candidate = previous.crew.[6]
@@ -246,6 +333,7 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
+            names.[candidate] = sample.username
             append pilots sample
     if previous_count > 7:
         candidate = previous.crew.[7]
@@ -253,6 +341,7 @@ on_message:
         sample = memory.get candidate --key-from-context
         if sample != null:
             append crew candidate
+            names.[candidate] = sample.username
             append pilots sample
 
     seat = crew.find-index it === id
@@ -266,6 +355,7 @@ on_message:
             room.result = null
             room.pad = 600
         append crew id
+        names.[id] = binding.name
         append pilots input
         count = crew.length
 
@@ -274,9 +364,10 @@ on_message:
         layouts = crew_layouts
     owners = layouts.[count]
     room.crew = crew
+    room.names = names
     room.owners = owners
     changed = false
-    if crew != previous.crew:
+    if crew != previous.crew or names != previous.names:
         changed = true
 
     leader = previous.leader
