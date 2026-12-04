@@ -29,7 +29,7 @@ function controlsAre(room, value) {
   return Object.keys(room.owners).every((control) => room.active[control] === value);
 }
 
-async function join(code, mode = 'quick', name, username) {
+async function join(code, mode = 'quick', name, username, listed) {
   const player = { socket: new WebSocket(`ws://127.0.0.1:${port}/ws`), buttons: {}, receivedCodes: new Set(), countdown: [] };
   clients.push(player);
   player.socket.addEventListener('message', ({ data }) => {
@@ -52,7 +52,7 @@ async function join(code, mode = 'quick', name, username) {
     if (message.type === 'chat_ack') player.ack = (player.ack ?? 0) + 1;
   });
   await until(() => player.id, 'WebSocket welcome');
-  player.socket.send(JSON.stringify(code ? { kind: 'join', code, username } : { kind: 'create', mode, name, username }));
+  player.socket.send(JSON.stringify(code ? { kind: 'join', code, username } : { kind: 'create', mode, name, username, listed }));
   await until(() => {
     if (player.error) throw new Error(player.error);
     return player.room;
@@ -109,11 +109,22 @@ try {
   const first = await join(undefined, 'quick', 'Lunar Mechanics');
   await until(() => first.room.crew[0] === first.id, 'solo seat');
   assert.match(first.profile.name, /^Pilot [a-f0-9]{4}$/);
-  const other = await join(undefined, 'quick', undefined, '  Taylor  ');
+  const other = await join(undefined, 'quick', undefined, '  Taylor  ', false);
   await until(() => other.room.crew[0] === other.id, 'second room seat');
   const otherWing = await join(other.room.code, undefined, undefined, 'Casey');
   await until(() => other.room.crew[1] === otherWing.id, 'wingmate in the second room');
   assert.notEqual(first.room.code, other.room.code);
+  const directory = await (await fetch(`${base}/rooms`)).json();
+  const listing = directory.rooms.find((entry) => entry.code === first.room.code);
+  assert.equal(listing.name, 'Lunar Mechanics');
+  assert.equal(listing.mode, 'quick');
+  assert.equal(listing.phase, 'ready');
+  assert.equal(listing.players, 1);
+  assert.equal(listing.capacity, 4);
+  assert.equal(listing.expires - listing.seen, 300_000);
+  assert.ok(!directory.rooms.some((entry) => entry.code === other.room.code), 'invite-only room stays off the directory');
+  assert.ok(!('crew' in listing) && !('chat_id' in listing), 'directory only gives public room details');
+  console.log('PASS title-page room metadata, five-minute idle timer, and invite-only choice');
   await until(() => otherWing.room.names[other.id] === 'Taylor' &&
     other.room.names[otherWing.id] === 'Casey', 'both crew names reach the roster');
   other.socket.send(JSON.stringify({

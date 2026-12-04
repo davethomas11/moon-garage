@@ -83,9 +83,16 @@ a.utility { text-decoration: none; }
 .site-footer a:hover { color: var(--accent); }
 
 .hangar[data-preview="true"] canvas { height: clamp(210px, 32vh, 315px); min-height: 0; object-fit: cover; object-position: center 28%; }
-.title-grid { display: grid; grid-template-columns: minmax(265px, 1fr) minmax(0, 1.5fr); gap: 12px; margin-top: 14px; }
+.title-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(180px, 1fr) minmax(0, 1.35fr); gap: 12px; margin-top: 14px; }
 .title-panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .title-panel h2 { font-size: 1.25rem; letter-spacing: -.035em; margin-bottom: 8px; }
+.list-option { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--muted); font-size: .8rem; }
+.list-option input { accent-color: var(--accent); }
+.room-directory > p { color: var(--muted); font-size: .83rem; }
+.room-directory ul { list-style: none; padding: 0; margin: 0; max-height: 280px; overflow-y: auto; }
+.room-directory li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.room-directory li bdi { overflow-wrap: anywhere; }
+.room-directory li small { display: block; color: var(--muted); font-size: .72rem; }
 .title-panel .primary { width: 100%; margin: 9px 0 0; }
 .crew-name { display: block; margin: 12px 0 4px; color: var(--muted); font-size: .8rem; }
 .crew-name small { margin-left: 4px; color: #949bb3; }
@@ -154,6 +161,11 @@ a.utility { text-decoration: none; }
 .control-icon { font: 22px var(--mono); color: #b4c5ec; }
 kbd { border: 1px solid #596275; border-radius: 4px; padding: 3px 4px; font: 10px var(--mono); color: #e2e9ff; align-self: flex-start; }
 .caption { margin-top: 10px; }
+
+@media (max-width: 960px) {
+  .title-grid { grid-template-columns: 1fr 1fr; }
+  .scoreboard { grid-column: 1 / -1; }
+}
 
 @media (max-width: 760px) {
   main { display: flex; flex-direction: column; width: calc(100% - 28px); padding-top: 14px; }

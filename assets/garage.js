@@ -37,6 +37,8 @@ const weatherNames = { off: 'Calm', crosswind: 'Crosswind', gusts: 'Gusts' };
 const meters = (distance) => `${Math.round(distance).toLocaleString()} m`;
 let inviteCode = new URL(location.href).searchParams.get('room') ?? '';
 let roomPending = false;
+let directorySignature = '';
+let directoryTime = 0;
 let profilePending = false;
 let chatPending = false;
 let chatSeq = -1;
@@ -174,11 +176,11 @@ function syncRoomUrl(code) {
   history.replaceState(null, '', url);
 }
 
-function requestRoom(kind, code, mode, name) {
+function requestRoom(kind, code, mode, name, listed) {
   if (socket?.readyState !== WebSocket.OPEN || !playerId || roomPending) return;
   roomPending = true;
   element('lobby-status').textContent = kind === 'create' ? 'Creating room…' : 'Joining room…';
-  socket.send(JSON.stringify({ kind, code, mode, name, username: element('display-name').value }));
+  socket.send(JSON.stringify({ kind, code, mode, name, listed, username: element('display-name').value }));
   renderRoom();
 }
 
@@ -401,6 +403,7 @@ function connect() {
       syncRoomUrl('');
       element('lobby-status').textContent = message.message;
       renderRoom();
+      fetchRooms();
       return;
     }
     if (message.type !== 'room' || (room && message.seq <= room.seq)) return;
@@ -485,7 +488,7 @@ window.addEventListener('pagehide', () => {
 
 element('create').addEventListener('click', () => {
   const mode = document.querySelector('input[name="mode"]:checked').value;
-  requestRoom('create', undefined, mode, element('crew-name').value);
+  requestRoom('create', undefined, mode, element('crew-name').value, element('list-room').checked);
 });
 element('join-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -545,6 +548,65 @@ element('invite').addEventListener('click', async () => {
   }, 1700);
 });
 
+function renderDirectory(board) {
+  if (board.now < directoryTime) return;
+  directoryTime = board.now;
+  const list = element('rooms-list');
+  const status = element('rooms-status');
+  const rooms = board.rooms.filter((entry) => entry.expires > board.now).map((entry) => {
+    const inactive = board.now - entry.seen > 9000;
+    return {
+      code: entry.code,
+      name: entry.name,
+      mode: entry.mode === 'crew' ? 'Full Crew' : 'Quick Flight',
+      players: inactive ? 0 : entry.players,
+      capacity: entry.capacity,
+      flying: !inactive && ['countdown', 'flying', 'touchdown'].includes(entry.phase),
+    };
+  });
+  rooms.sort((a, b) => Number(Boolean(b.players)) - Number(Boolean(a.players))
+    || a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
+  const signature = JSON.stringify(rooms);
+  if (signature === directorySignature && status.textContent !== 'Rooms unavailable.') return;
+  directorySignature = signature;
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.code : undefined;
+  list.replaceChildren();
+  status.hidden = rooms.length > 0;
+  status.textContent = 'No listed rooms yet.';
+  for (const { code, name: roomName, mode, players, capacity, flying } of rooms) {
+    const item = document.createElement('li');
+    const info = document.createElement('div');
+    const name = document.createElement('bdi');
+    const details = document.createElement('small');
+    const join = document.createElement('a');
+    const invite = new URL(location.href);
+    invite.searchParams.set('room', code);
+    name.textContent = roomName;
+    details.textContent = `${mode} · ${players}/${capacity} · ${flying ? 'In flight' : 'Ready'}`;
+    join.className = 'utility';
+    join.href = invite.href;
+    join.textContent = players >= capacity ? 'Spectate' : 'Join';
+    join.dataset.code = code;
+    join.setAttribute('aria-label', `${join.textContent} ${roomName}`);
+    info.append(name, details);
+    item.append(info, join);
+    list.append(item);
+    if (code === focused) join.focus({ preventScroll: true });
+  }
+}
+
+async function fetchRooms() {
+  if (room || document.hidden) return;
+  try {
+    const response = await fetch(new URL('rooms', location.href), { cache: 'no-store' });
+    if (!response.ok) throw new Error('Rooms are unavailable');
+    const board = await response.json();
+    if (!room) renderDirectory(board);
+  } catch {
+    if (!element('rooms-list').children.length) element('rooms-status').textContent = 'Rooms unavailable.';
+  }
+}
+
 async function fetchScores() {
   if (room || document.hidden) return;
   try {
@@ -594,7 +656,9 @@ async function fetchScores() {
 setInterval(sendFrame, 56);
 setInterval(pollChat, 800);
 setInterval(fetchScores, 12000);
+setInterval(fetchRooms, 5000);
 fetchScores();
+fetchRooms();
 connect();
 requestAnimationFrame(function animate(time) {
   draw(room, time - roomAt, time - phaseAt, time);

@@ -13,7 +13,9 @@ vectrune moon_garage.rune
 ```
 
 Open http://127.0.0.1:3000/, choose a mode, and create a room. Share the invite
-link or its eight-character code. Each room has its own crew and flight. For a
+link or its eight-character code, or join a listed room directly from the
+title page. Turn off **List this room on the title screen** when creating a room
+to keep it invite-only. Each room has its own crew and flight. For a
 local network game, add `--host 0.0.0.0` and share the URL using the host
 computer's LAN address. The room leader starts each flight with a shared
 three-second countdown. Control rotation keeps the same leader. If the
@@ -117,8 +119,8 @@ vectrune moon_garage.rune --host 0.0.0.0 --port 3000
 
 Keep a single replica behind the proxy. Vectrune runs the simulation and
 rooms in process memory. It uses browser input messages to wake the simulation
-and its own clock to advance the flight. Rooms expire after about 30 minutes
-of inactivity. Restarting the process clears all rooms.
+and its own clock to advance the flight. Rooms expire after about five minutes
+of inactivity. A connected crew keeps the room alive. Restarting the process clears all rooms.
 
 Use an HTTPS entry point and preserve WebSocket upgrades. If the public path
 is `/team/dev/moon-garage/`, redirect the bare path to the trailing-slash form

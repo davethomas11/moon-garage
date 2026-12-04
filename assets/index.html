@@ -82,6 +82,7 @@
         <input id="display-name" type="text" maxlength="24" autocomplete="nickname" placeholder="Pilot name">
         <label class="crew-name" for="crew-name">Crew name <small>Optional</small></label>
         <input id="crew-name" type="text" maxlength="24" autocomplete="off" placeholder="Moon Crew">
+        <label class="list-option"><input id="list-room" type="checkbox" checked> List this room on the title screen</label>
         <button id="create" class="primary" type="button" disabled>Create room</button>
         <form id="join-form">
           <label for="room-code">Invite code</label>
@@ -91,6 +92,11 @@
           </div>
         </form>
         <p id="lobby-status" role="status"></p>
+      </section>
+      <section class="title-panel room-directory" aria-labelledby="rooms-title">
+        <h2 id="rooms-title">Rooms</h2>
+        <p id="rooms-status" role="status">Loading rooms…</p>
+        <ul id="rooms-list"></ul>
       </section>
       <section class="title-panel scoreboard" aria-labelledby="scores-title">
         <h2 id="scores-title">Landing leaderboard</h2>

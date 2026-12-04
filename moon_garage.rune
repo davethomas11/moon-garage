@@ -8,8 +8,12 @@ run:
     scores = []
     memory.set scores_quick scores
     memory.set scores_crew scores
+    directory = []
+    memory.set room_directory directory
 
 @Values
+room_ttl = 300
+room_refresh_ms = 4000
 empty_chat = {"type":"chat","seq":0,"messages":[]}
 off = {"left": 0, "right": 0, "brake": 0, "pad": 0, "boost": 0, "pad_left": 0, "pad_right": 0, "trim": 0, "gear": 0}
 quick_layouts = [{}, {"left":0,"right":0,"brake":0,"pad":0}, {"left":0,"right":1,"brake":0,"pad":1}, {"left":0,"right":1,"brake":2,"pad":0}, {"left":0,"right":1,"brake":2,"pad":3}]
@@ -38,6 +42,13 @@ run:
     quick_top = list.slice ranked_quick 0 10
     crew_top = list.slice ranked_crew 0 10
     board = {"quick": quick_top, "crew": crew_top}
+    respond 200 board
+
+@Route/GET /rooms
+run:
+    directory = memory.get room_directory
+    now_ms = now millis
+    board = {"rooms": directory, "now": now_ms}
     respond 200 board
 
 @Websocket /ws
@@ -103,8 +114,11 @@ on_message:
                     letters = str.split requested_name ""
                     limited = list.slice letters 1 25
                     name = str.join limited ""
-            room = { "type": "room", "code": code, "chat_id": token, "names": {}, "mode": mode, "capacity": capacity, "owners": {}, "seq": 0, "round": 0, "phase": "ready", "crew": [], "name": name, "leader": "", "start_at": 0, "countdown": 0, "settle_at": 0, "result": null, "best": 0, "settings": default_settings, "terrain": flat_terrain, "ground": 454, "wind": 0, "wind_dir": 1, "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "touched": now_ms, "flight": launch_flight, "active": off, "reason": "" }
-            created = memory.cas key null room --key-from-context --ttl 1800
+            listed = true
+            if frame.listed === false:
+                listed = false
+            room = { "type": "room", "code": code, "listed": listed, "listed_at": 0, "chat_id": token, "names": {}, "mode": mode, "capacity": capacity, "owners": {}, "seq": 0, "round": 0, "phase": "ready", "crew": [], "name": name, "leader": "", "start_at": 0, "countdown": 0, "settle_at": 0, "result": null, "best": 0, "settings": default_settings, "terrain": flat_terrain, "ground": 454, "wind": 0, "wind_dir": 1, "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "touched": now_ms, "flight": launch_flight, "active": off, "reason": "" }
+            created = memory.cas key null room --key-from-context --ttl room_ttl
             if created:
                 binding.code = code
                 memory.set session binding --key-from-context
@@ -242,7 +256,7 @@ on_message:
         room.pad_dir = -1
         room.touched = now_ms
         room.seq = previous.seq + 1
-        saved = memory.cas key previous room --key-from-context --ttl 1800
+        saved = memory.cas key previous room --key-from-context --ttl room_ttl
         if saved:
             ws.send /ws id room
         else:
@@ -609,11 +623,29 @@ on_message:
             room.crew = rotated
 
     idle_ms = now_ms - previous.touched
-    if changed or idle_ms >= 60000:
+    since_listing = now_ms - previous.listed_at
+    advertise = false
+    if room.listed and (since_listing >= room_refresh_ms or count != previous_count or room.phase != previous.phase):
+        advertise = true
+        room.listed_at = now_ms
+    if changed or advertise or idle_ms >= room_refresh_ms:
         room.seq = previous.seq + 1
         room.touched = now_ms
-        saved = memory.cas key previous room --key-from-context --ttl 1800
+        saved = memory.cas key previous room --key-from-context --ttl room_ttl
         if saved:
+            if advertise:
+                expires = now_ms + room_ttl * 1000
+                listing = {"code": code, "name": room.name, "mode": room.mode, "players": count, "capacity": room.capacity, "phase": room.phase, "seen": now_ms, "expires": expires}
+                directory = memory.get room_directory
+                next_directory = directory
+                index = next_directory.find-index it.code === code
+                if index >= 0:
+                    next_directory.remove index
+                append next_directory listing
+                recent_rooms = list.slice next_directory -48
+                # A simultaneous update can win the CAS. This room advertises
+                # again on its next refresh.
+                memory.cas room_directory directory recent_rooms
             if finished and room.phase == "landed":
                 entry = {"name": room.name, "score": room.result.score, "players": count, "height": room.settings.height, "terrain": room.settings.terrain, "weather": room.settings.weather}
                 if room.mode == "crew":
