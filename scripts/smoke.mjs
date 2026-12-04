@@ -25,15 +25,24 @@ const server = spawn(process.env.VECTRUNE_BIN ?? 'vectrune', ['moon_garage.rune'
 });
 const clients = [];
 
-async function join() {
-  const player = { socket: new WebSocket(`ws://127.0.0.1:${port}/ws`), buttons: {} };
+async function join(code, mode = "quick") {
+  const player = { socket: new WebSocket(`ws://127.0.0.1:${port}/ws`), buttons: {}, receivedCodes: new Set() };
   clients.push(player);
   player.socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data);
     if (message.type === 'welcome') player.id = message.id;
-    if (message.type === 'room' && (!player.room || message.seq > player.room.seq)) player.room = message;
+    if (message.type === 'room') {
+      player.receivedCodes.add(message.code);
+      if (!player.room || message.seq > player.room.seq) player.room = message;
+    }
+    if (message.type === 'room_error') player.error = message.message;
   });
-  await until(() => player.id && player.room, 'WebSocket welcome');
+  await until(() => player.id, 'WebSocket welcome');
+  player.socket.send(JSON.stringify(code ? { kind: 'join', code } : { kind: 'create', mode }));
+  await until(() => {
+    if (player.error) throw new Error(player.error);
+    return player.room;
+  }, 'room confirmation');
   player.pulse = setInterval(() => {
     if (player.socket.readyState !== WebSocket.OPEN) return;
     player.socket.send(JSON.stringify({
@@ -71,12 +80,24 @@ try {
 
   const first = await join();
   await until(() => first.room.crew[0] === first.id, 'solo seat');
-  await launch(first);
+  const other = await join();
+  await until(() => other.room.crew[0] === other.id, 'second room seat');
+  assert.notEqual(first.room.code, other.room.code);
+  await Promise.all([launch(first), launch(other)]);
+  other.buttons = { right: true };
+  await until(() => other.room.active.right === 1 && other.room.flight.y > 123, 'second room flight');
+  assert.equal(first.room.active.right, 0);
+  assert.equal(first.room.crew.includes(other.id), false);
+  assert.equal(other.room.crew.includes(first.id), false);
+  assert.deepEqual([...first.receivedCodes], [first.room.code]);
+  assert.deepEqual([...other.receivedCodes], [other.room.code]);
+  console.log('PASS independent room codes, rosters, input, and simultaneous flights');
+  leave(other);
   first.buttons = { left: true, right: true, brake: true, pad: true };
   await until(() => Object.values(first.room.active).every((active) => active === 1), 'all solo controls');
   first.buttons = {};
 
-  const second = await join();
+  const second = await join(first.room.code.toUpperCase());
   await until(() => first.room.crew[1] === second.id, 'second seat');
   first.buttons = { right: true, pad: true };
   second.buttons = { left: true, brake: true };
@@ -87,7 +108,7 @@ try {
   first.buttons = {};
   second.buttons = {};
 
-  const third = await join();
+  const third = await join(first.room.code);
   await until(() => first.room.crew[2] === third.id, 'third seat');
   first.buttons = { pad: true };
   third.buttons = { brake: true };
@@ -95,9 +116,9 @@ try {
   first.buttons = {};
   third.buttons = {};
 
-  const fourth = await join();
+  const fourth = await join(first.room.code);
   await until(() => first.room.crew[3] === fourth.id, 'fourth seat');
-  const spectator = await join();
+  const spectator = await join(first.room.code);
   first.buttons = { left: true };
   second.buttons = { right: true };
   third.buttons = { brake: true };

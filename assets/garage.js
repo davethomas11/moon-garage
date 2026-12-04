@@ -28,9 +28,12 @@ let flightRequested = false;
 let retry;
 let copyTimer;
 let rosterSignature = '';
+let inviteCode = new URL(location.href).searchParams.get('room') ?? '';
+let roomPending = false;
+element('room-code').value = inviteCode;
 
 function sendFrame() {
-  if (socket?.readyState !== WebSocket.OPEN || !playerId || socket.bufferedAmount > 2048) return;
+  if (socket?.readyState !== WebSocket.OPEN || !room || socket.bufferedAmount > 2048) return;
   const pressed = new Set(held.values());
   socket.send(JSON.stringify({
     kind: 'frame',
@@ -111,11 +114,31 @@ function renderRoster(force = false) {
   element('launch').disabled = seatIndex < 0 || flying || flightRequested || socket?.readyState !== WebSocket.OPEN;
 }
 
+function syncRoomUrl(code) {
+  const url = new URL(location.href);
+  if (code) url.searchParams.set('room', code);
+  else url.searchParams.delete('room');
+  history.replaceState(null, '', url);
+}
+
+function requestRoom(kind, code) {
+  if (socket?.readyState !== WebSocket.OPEN || !playerId || roomPending) return;
+  roomPending = true;
+  element('lobby-status').textContent = kind === 'create' ? 'Creating room…' : 'Joining room…';
+  socket.send(JSON.stringify({ kind, code }));
+  renderRoom();
+}
+
 function renderRoom() {
+  element('lobby').hidden = Boolean(room);
+  for (const id of ['telemetry', 'cockpit', 'help', 'invite', 'leave']) element(id).hidden = !room;
+  element('create').disabled = !playerId || roomPending;
+  element('join').disabled = !playerId || roomPending;
+  if (room && !copyTimer) element('invite').textContent = `Copy invite · ${room.code.toUpperCase()}`;
   renderRoster();
   const phase = room?.phase ?? 'ready';
   const mission = element('mission');
-  mission.hidden = phase === 'flying';
+  mission.hidden = !room || phase === 'flying';
   mission.dataset.phase = phase;
   const [title, description] = phase === 'landed' ? ['Touchdown!', room.reason]
     : phase === 'crashed' ? ['Well, that happened.', room.reason] : ['Ready for descent?', 'Line up over the pad. Brake before touchdown.'];
@@ -151,12 +174,33 @@ function connect() {
     if (message.type === 'welcome') {
       playerId = message.id;
       setConnection(true, 'Live');
-      sendFrame();
+      if (inviteCode) requestRoom('join', inviteCode);
+      else renderRoom();
+      return;
+    }
+    if (message.type === 'room_error') {
+      roomPending = false;
+      room = undefined;
+      inviteCode = '';
+      flightRequested = false;
+      releaseAll();
+      audio.engines(silent);
+      syncRoomUrl('');
+      element('lobby-status').textContent = message.message;
+      renderRoom();
       return;
     }
     if (message.type !== 'room' || (room && message.seq <= room.seq)) return;
     const previous = room;
     room = message;
+    if (!previous) {
+      roomPending = false;
+      inviteCode = room.code;
+      element('room-code').value = room.code;
+      element('lobby-status').textContent = '';
+      syncRoomUrl(room.code);
+      sendFrame();
+    }
     roomAt = performance.now();
     if (room.round !== previous?.round || room.phase === 'flying') flightRequested = false;
     if (previous && room.phase !== previous.phase) {
@@ -172,7 +216,9 @@ function connect() {
     audio.engines(silent);
     playerId = undefined;
     room = undefined;
+    roomPending = false;
     flightRequested = false;
+    element('lobby-status').textContent = '';
     setConnection(false, 'Reconnecting');
     renderRoom();
     retry = setTimeout(connect, 1300);
@@ -210,6 +256,11 @@ window.addEventListener('pagehide', () => {
   releaseAll();
 });
 
+element('create').addEventListener('click', () => requestRoom('create'));
+element('join-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  requestRoom('join', element('room-code').value.trim());
+});
 element('launch').addEventListener('click', () => {
   unlockAudio();
   flightRequested = true;
@@ -228,7 +279,10 @@ element('invite').addEventListener('click', async () => {
   } catch {
     element('invite').textContent = 'Share this page URL';
   }
-  copyTimer = setTimeout(() => { element('invite').textContent = 'Copy invite'; }, 1700);
+  copyTimer = setTimeout(() => {
+    copyTimer = null;
+    if (room) element('invite').textContent = `Copy invite · ${room.code.toUpperCase()}`;
+  }, 1700);
 });
 
 setInterval(sendFrame, 56);

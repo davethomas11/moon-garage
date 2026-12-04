@@ -4,9 +4,6 @@
 name = Moon Garage
 type = Rest
 port = 3000
-run:
-    initial = { "type": "room", "seq": 0, "round": 0, "phase": "ready", "crew": [null, null, null, null], "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "flight": launch_flight, "active": off, "reason": "" }
-    memory.set moon_garage initial
 
 @Values
 off = {"left": 0, "right": 0, "brake": 0, "pad": 0}
@@ -24,18 +21,68 @@ run:
 @Websocket /ws
 on_connect:
     id = ws.id
+    session = "connection:"
+    session += id
+    empty = ""
+    memory.set session empty --key-from-context
     welcome = { "type": "welcome", "id": id }
     ws.send /ws id welcome
-    room = memory.get moon_garage
-    ws.send /ws id room
 on_disconnect:
     id = ws.id
+    session = "connection:"
+    session += id
+    memory.del session --key-from-context
     memory.del id --key-from-context
 on_message:
-    # Use the connection ID from the WebSocket. Clients only supply input.
+    # A socket joins once. Frames never select their own room or seat.
     id = ws.id
+    session = "connection:"
+    session += id
+    code = memory.get session --key-from-context
     frame = parse-json body
+    if code == "":
+        if frame.kind == "create":
+            token = uuid.v4
+            segments = str.split token "-"
+            code = segments.[0]
+            key = "room:"
+            key += code
+            now_ms = now millis
+            room = { "type": "room", "code": code, "mode": "quick", "seq": 0, "round": 0, "phase": "ready", "crew": [null, null, null, null], "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "touched": now_ms, "flight": launch_flight, "active": off, "reason": "" }
+            created = memory.cas key null room --key-from-context --ttl 1800
+            if created:
+                memory.set session code --key-from-context
+                ws.send /ws id room
+            else:
+                message = { "type": "room_error", "message": "Try creating the room again." }
+                ws.send /ws id message
+        else if frame.kind == "join":
+            raw_code = str.trim frame.code
+            code = str.lower raw_code
+            key = "room:"
+            key += code
+            room = null
+            room = memory.get key --key-from-context
+            if room != null:
+                memory.set session code --key-from-context
+                ws.send /ws id room
+            else:
+                message = { "type": "room_error", "message": "That room could not be found. Check the invite code." }
+                ws.send /ws id message
+        respond 204 ""
     if frame.kind != "frame":
+        respond 204 ""
+
+    key = "room:"
+    key += code
+    previous = null
+    previous = memory.get key --key-from-context
+    if previous == null:
+        empty = ""
+        memory.set session empty --key-from-context
+        memory.del id --key-from-context
+        message = { "type": "room_error", "message": "This room expired. Create or join another room." }
+        ws.send /ws id message
         respond 204 ""
     now_ms = now millis
     input = off
@@ -50,7 +97,6 @@ on_message:
         input.pad = 1
     memory.set id input --key-from-context --ttl 7
 
-    previous = memory.get moon_garage
     room = previous
     a = previous.crew.[0]
     b = previous.crew.[1]
@@ -229,8 +275,13 @@ on_message:
         room.clock = now_ms
         changed = true
 
-    if changed:
+    idle_ms = now_ms - previous.touched
+    if changed or idle_ms >= 60000:
         room.seq = previous.seq + 1
-        saved = memory.cas moon_garage previous room
-        if saved:
-            ws.broadcast /ws room
+        room.touched = now_ms
+        saved = memory.cas key previous room --key-from-context --ttl 1800
+        if not saved:
+            room = memory.get key --key-from-context
+
+    # Reply to this socket only. Its heartbeat picks up the latest shared state.
+    ws.send /ws id room

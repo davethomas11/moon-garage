@@ -12,8 +12,8 @@ Run with Vectrune 0.3.17:
 vectrune moon_garage.rune
 ```
 
-Open http://127.0.0.1:3000/. Open a second tab or browser to play with another
-person. For a local network game, add `--host 0.0.0.0` and share the URL using
+Open http://127.0.0.1:3000/ and create a room. Share the invite link or its
+eight-character code. For a local network game, add `--host 0.0.0.0` and share the URL using
 the host computer's LAN address.
 
 | Hold | Control |
@@ -43,7 +43,7 @@ node scripts/smoke.mjs
 ```
 
 Set `VECTRUNE_BIN` to test a specific executable. The test starts its own
-server and checks solo through four-player controls, spectating, reassigning
+server and checks that simultaneous flights stay isolated, solo through four-player controls, spectating, reassigning
 controls on disconnect, a shared crash, and a successful two-player landing.
 
 ## Host behind a reverse proxy
@@ -55,16 +55,14 @@ vectrune moon_garage.rune --host 0.0.0.0 --port 3000
 ```
 
 Keep a single replica behind the proxy. Vectrune runs the simulation and
-lobby in process memory. It uses browser input messages to wake the simulation
-and its own clock to advance the flight. Restarting the process resets the room.
+rooms in process memory. It uses browser input messages to wake the simulation
+and its own clock to advance the flight. Rooms expire after about 30 minutes of inactivity. Restarting the process clears all rooms.
 
 Use an HTTPS entry point and preserve WebSocket upgrades. If the public path
 is `/team/dev/moon-garage/`, redirect the bare path to the trailing-slash form
 and strip the prefix when proxying. The page and assets resolve relative to
 that path, and `/team/dev/moon-garage/ws` reaches `/ws` on the Rune process.
-Use `/healthz` on the upstream process for health checks. This prototype has a
-single shared room. Use the hosting environment's access controls to limit
-who can join.
+Use `/healthz` on the upstream process for health checks. Use the hosting environment's access controls to limit who can reach the game.
 
 ## License
 

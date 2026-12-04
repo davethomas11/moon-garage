@@ -19,19 +19,32 @@
       <div class="tools">
         <span id="connection" class="connection" role="status">Connecting</span>
         <button id="sound" class="utility" type="button" aria-pressed="false">Enable sound</button>
-        <button id="invite" class="utility" type="button">Copy invite</button>
+        <button id="invite" class="utility" type="button" hidden>Copy invite</button>
+        <a id="leave" class="utility" href="./" hidden>Leave room</a>
       </div>
     </header>
 
     <section class="hangar" aria-label="Flight deck">
       <canvas id="hangar" width="960" height="540" aria-label="The ship and moving landing pad"></canvas>
-      <div class="telemetry" aria-label="Flight readings">
+      <div id="telemetry" class="telemetry" aria-label="Flight readings" hidden>
         <div><span>Fuel</span><strong id="fuel">100%</strong><meter id="fuel-meter" min="0" max="100" value="100" aria-label="Fuel"></meter></div>
         <div><span>Descent</span><strong id="descent">20 <small>m/s</small></strong></div>
         <div><span>Tilt</span><strong id="tilt">10°</strong></div>
         <div><span>Time</span><strong id="clock">1:15</strong></div>
       </div>
-      <div id="mission" class="mission">
+      <section id="lobby" class="mission lobby" aria-labelledby="lobby-title">
+        <h2 id="lobby-title">Find your crew</h2>
+        <button id="create" class="primary" type="button" disabled>Create room</button>
+        <form id="join-form">
+          <label for="room-code">Invite code</label>
+          <div class="join-row">
+            <input id="room-code" name="room" type="text" pattern="[0-9A-Fa-f]{8}" maxlength="8" required spellcheck="false" autocapitalize="characters" autocomplete="off" placeholder="A1B2C3D4">
+            <button id="join" class="utility" type="submit" disabled>Join room</button>
+          </div>
+        </form>
+        <p id="lobby-status" role="status"></p>
+      </section>
+      <div id="mission" class="mission" hidden>
         <p id="round" class="round">Flight 01</p>
         <h2 id="mission-title">Ready for descent?</h2>
         <p id="mission-copy">Line up over the pad. Brake before touchdown.</p>
@@ -39,7 +52,7 @@
       </div>
     </section>
 
-    <section class="cockpit" aria-labelledby="control-title">
+    <section id="cockpit" class="cockpit" hidden aria-labelledby="control-title">
       <div class="section-line">
         <div>
           <h2 id="control-title">Flight controls</h2>
@@ -70,7 +83,7 @@
         </button>
       </div>
     </section>
-    <p class="caption">Hold a key or button to use it. Controls split as friends join and rotate after each flight.</p>
+    <p id="help" class="caption" hidden>Hold a key or button to use it. Controls split as friends join and rotate after each flight.</p>
   </main>
 </body>
 </html>
