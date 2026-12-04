@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10121f">
+  <title>Moon Garage</title>
+  <meta name="description" content="Crew a lunar lander with up to eight pilots. Share the controls, stick the landing, and chase the high score.">
+  <link rel="canonical" href="./">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Moon Garage · Co-op Lunar Lander">
+  <meta property="og:description" content="Crew a lunar lander with up to eight pilots. Share the controls, stick the landing, and chase the high score.">
+  <meta property="og:url" content="./">
+  <meta property="og:image" content="./share-card.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Moon Garage title over a spacecraft, landing pad, and violet moon.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="garage.css">
+  <script type="module" src="garage.js"></script>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">☾</div>
+        <h1>Moon Garage</h1>
+      </div>
+      <div class="tools">
+        <span id="connection" class="connection" role="status">Connecting</span>
+        <button id="sound" class="utility" type="button" aria-pressed="false">Enable sound</button>
+        <button id="invite" class="utility" type="button" hidden>Copy invite</button>
+        <a id="leave" class="utility" href="./" hidden>Leave room</a>
+      </div>
+    </header>
+
+    <div id="flight-layout" class="flight-layout">
+      <section id="flight-deck" class="hangar" data-preview="true" aria-label="Flight deck">
+        <canvas id="hangar" width="960" height="540" aria-label="The ship and moving landing pad"></canvas>
+        <div id="title-hero" class="title-hero">
+          <div>
+            <h2>Stick the landing.</h2>
+            <p>Share the controls. Nail the approach. Chase the high score.</p>
+            <a id="score-target" href="#scores-title">Claim the first landing</a>
+          </div>
+        </div>
+        <div id="telemetry" class="telemetry" aria-label="Flight readings" hidden>
+          <div><span>Fuel</span><strong id="fuel">100%</strong><meter id="fuel-meter" min="0" max="100" value="100" aria-label="Fuel"></meter></div>
+          <div><span>Descent</span><strong id="descent">5 <small>m/s</small></strong></div>
+          <div><span>Tilt</span><strong id="tilt">10°</strong></div>
+          <div><span>Time</span><strong id="clock">1:30</strong></div>
+          <div><span>Altitude</span><strong id="altitude">360 m</strong></div>
+          <div><span>Wind</span><strong id="wind">Calm</strong></div>
+          <div id="gear-readout" hidden><span>Gear</span><strong id="gear-status">Up</strong></div>
+        </div>
+        <div id="mission" class="mission" hidden>
+          <p id="round" class="round">Flight 01</p>
+          <h2 id="mission-title">Ready for descent?</h2>
+          <p id="mission-copy">Line up over the pad. Brake before touchdown.</p>
+          <p id="flight-record" class="flight-record" hidden>New room record</p>
+          <p id="flight-score" class="flight-score" hidden></p>
+          <p id="flight-bonus" class="flight-bonus" hidden></p>
+          <p id="flight-crew" class="flight-crew" hidden></p>
+          <p id="leader-wait" class="leader-wait" hidden>Waiting for the room leader to start.</p>
+          <button id="launch" type="button" disabled>Launch flight</button>
+        </div>
+      </section>
+
+      <aside id="comms" class="comms" hidden aria-labelledby="chat-title">
+        <h2 id="chat-title">Room chat</h2>
+        <form id="profile-form" class="profile-form">
+          <label for="room-display-name">Your name</label>
+          <div class="comms-row">
+            <input id="room-display-name" type="text" maxlength="24" autocomplete="nickname" placeholder="Pilot name">
+            <button id="save-display-name" class="utility" type="submit">Set name</button>
+          </div>
+        </form>
+        <ul id="room-roster" class="room-roster" aria-label="Seated crew"></ul>
+        <div id="chat-log" class="chat-log" role="log" aria-label="Recent room messages" aria-live="polite">
+          <p id="chat-empty">No messages yet.</p>
+          <ol id="chat-messages"></ol>
+        </div>
+        <form id="chat-form">
+          <div class="comms-row">
+            <input id="chat-input" type="text" maxlength="160" aria-label="Chat message" autocomplete="off" placeholder="Message your crew">
+            <button id="chat-send" class="utility" type="submit" disabled>Send</button>
+          </div>
+          <p id="chat-status" role="status"></p>
+        </form>
+      </aside>
+    </div>
+
+    <div id="title-view" class="title-grid">
+      <section id="lobby" class="title-panel" aria-labelledby="lobby-title">
+        <h2 id="lobby-title">Find your crew</h2>
+        <fieldset class="modes">
+          <legend>Choose a flight</legend>
+          <label><input type="radio" name="mode" value="quick" checked><span><strong>Quick Flight</strong><small>1–4 players · 4 controls</small></span></label>
+          <label><input type="radio" name="mode" value="crew"><span><strong>Full Crew</strong><small>1–8 players · 8 controls</small></span></label>
+        </fieldset>
+        <label class="crew-name" for="display-name">Your name <small>Optional</small></label>
+        <input id="display-name" type="text" maxlength="24" autocomplete="nickname" placeholder="Pilot name">
+        <label class="crew-name" for="crew-name">Crew name <small>Optional</small></label>
+        <input id="crew-name" type="text" maxlength="24" autocomplete="off" placeholder="Moon Crew">
+        <label class="list-option"><input id="list-room" type="checkbox" checked> List this room on the title screen</label>
+        <button id="create" class="primary" type="button" disabled>Create room</button>
+        <form id="join-form">
+          <label for="room-code">Invite code</label>
+          <div class="join-row">
+            <input id="room-code" name="room" type="text" pattern="[0-9A-Fa-f]{8}" maxlength="8" required spellcheck="false" autocapitalize="characters" autocomplete="off" placeholder="A1B2C3D4">
+            <button id="join" class="utility" type="submit" disabled>Join room</button>
+          </div>
+        </form>
+        <p id="lobby-status" role="status"></p>
+      </section>
+      <section class="title-panel room-directory" aria-labelledby="rooms-title">
+        <h2 id="rooms-title">Rooms</h2>
+        <p id="rooms-status" role="status">Loading rooms…</p>
+        <ul id="rooms-list"></ul>
+      </section>
+      <section class="title-panel scoreboard" aria-labelledby="scores-title">
+        <h2 id="scores-title">Landing leaderboard</h2>
+        <p class="score-intro">Soft landings and tougher conditions pay off. Earn 100 extra points for each additional pilot credited on the landing.</p>
+        <div class="board-switch" role="group" aria-label="Leaderboard mode">
+          <button id="score-tab-quick" type="button" aria-controls="scores-quick" aria-pressed="true">Quick Flight</button>
+          <button id="score-tab-crew" type="button" aria-controls="scores-crew" aria-pressed="false">Full Crew</button>
+        </div>
+        <ol id="scores-quick" class="score-list" aria-labelledby="score-tab-quick"><li>Loading scores…</li></ol>
+        <ol id="scores-crew" class="score-list" aria-labelledby="score-tab-crew" hidden><li>Loading scores…</li></ol>
+        <p class="score-storage">No persistent storage is attached. Scores reset when the server restarts.</p>
+      </section>
+    </div>
+
+    <form id="conditions" class="conditions" hidden aria-labelledby="conditions-title">
+      <div class="conditions-heading">
+        <h2 id="conditions-title">Flight conditions</h2>
+        <p id="conditions-note" role="status"></p>
+      </div>
+      <div class="condition-fields">
+        <label class="height-option" for="drop-height">
+          <span>Drop height <output id="height-value" for="drop-height">360 m</output></span>
+          <input id="drop-height" type="range" min="360" max="1260" step="30" value="360">
+        </label>
+        <label for="terrain">Terrain
+          <select id="terrain">
+            <option value="flat" data-bonus="0">Flat runway</option>
+            <option value="ridge" data-bonus="100">Ridges</option>
+            <option value="crater" data-bonus="200">Crater</option>
+          </select>
+        </label>
+        <label for="weather">Weather
+          <select id="weather">
+            <option value="off" data-bonus="0">Off</option>
+            <option value="crosswind" data-bonus="80">Crosswind</option>
+            <option value="gusts" data-bonus="160">Gusts</option>
+          </select>
+        </label>
+        <div class="conditions-submit">
+          <span id="condition-bonus">+0 points</span>
+          <button class="utility" id="apply-conditions" type="submit" disabled>Apply</button>
+        </div>
+      </div>
+    </form>
+
+    <section id="cockpit" class="cockpit" hidden aria-labelledby="control-title">
+      <div class="section-line">
+        <div>
+          <h2 id="control-title">Flight controls</h2>
+          <p id="flight-mode"></p>
+          <p id="crew-status" aria-live="polite">Claiming a seat…</p>
+        </div>
+        <div id="crew" class="crew" aria-label="Crew seats"></div>
+      </div>
+      <div class="controls">
+        <button class="control" type="button" data-control="left" disabled>
+          <span class="control-icon" aria-hidden="true">↖</span>
+          <span class="control-text"><strong>Left jet</strong><span>Lift and tilt right</span><small class="owner"></small></span>
+          <kbd>A</kbd>
+        </button>
+        <button class="control" type="button" data-control="right" disabled>
+          <span class="control-icon" aria-hidden="true">↗</span>
+          <span class="control-text"><strong>Right jet</strong><span>Lift and tilt left</span><small class="owner"></small></span>
+          <kbd>D</kbd>
+        </button>
+        <button class="control" type="button" data-control="brake" disabled>
+          <span class="control-icon" aria-hidden="true">▽</span>
+          <span class="control-text"><strong>Brake</strong><span>Slow and steady the ship</span><small class="owner"></small></span>
+          <kbd>SPACE</kbd>
+        </button>
+        <button class="control" type="button" data-control="boost" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">↑</span>
+          <span class="control-text"><strong>Boost</strong><span>Fire the emergency rocket</span><small class="owner"></small></span>
+          <kbd>W</kbd>
+        </button>
+        <button class="control" type="button" data-control="pad" data-mode="quick" disabled>
+          <span class="control-icon" aria-hidden="true">↔</span>
+          <span class="control-text"><strong>Slide pad</strong><span>Hold to move the target</span><small class="owner"></small></span>
+          <kbd>S</kbd>
+        </button>
+        <button class="control" type="button" data-control="pad_left" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">←</span>
+          <span class="control-text"><strong>Pad left</strong><span>Slide the pad left</span><small class="owner"></small></span>
+          <kbd>J</kbd>
+        </button>
+        <button class="control" type="button" data-control="pad_right" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">→</span>
+          <span class="control-text"><strong>Pad right</strong><span>Slide the pad right</span><small class="owner"></small></span>
+          <kbd>L</kbd>
+        </button>
+        <button class="control" type="button" data-control="trim" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">≋</span>
+          <span class="control-text"><strong>Trim</strong><span>Level the ship</span><small class="owner"></small></span>
+          <kbd>T</kbd>
+        </button>
+        <button class="control" type="button" data-control="gear" data-mode="crew" hidden disabled>
+          <span class="control-icon" aria-hidden="true">⇣</span>
+          <span class="control-text"><strong>Landing gear</strong><span>Hold down at touchdown</span><small class="owner"></small></span>
+          <kbd>G</kbd>
+        </button>
+      </div>
+    </section>
+    <p id="help" class="caption" hidden>Hold a key or button to use it. Controls split as friends join and rotate after each flight.</p>
+    <footer class="site-footer"><a href="https://vectrune.com/" target="_blank" rel="noopener noreferrer">Built with Vectrune</a></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,729 @@
+#!RUNE
+
+@App
+name = Moon Garage
+type = Rest
+port = 3000
+run:
+    scores = []
+    memory.set scores_quick scores
+    memory.set scores_crew scores
+    directory = []
+    memory.set room_directory directory
+
+@Values
+room_ttl = 300
+room_refresh_ms = 4000
+crew_bonus_per_pilot = 100
+empty_chat = {"type":"chat","seq":0,"messages":[]}
+off = {"left": 0, "right": 0, "brake": 0, "pad": 0, "boost": 0, "pad_left": 0, "pad_right": 0, "trim": 0, "gear": 0}
+quick_layouts = [{}, {"left":0,"right":0,"brake":0,"pad":0}, {"left":0,"right":1,"brake":0,"pad":1}, {"left":0,"right":1,"brake":2,"pad":0}, {"left":0,"right":1,"brake":2,"pad":3}]
+crew_layouts = [{}, {"left":0,"right":0,"brake":0,"boost":0,"pad_left":0,"pad_right":0,"trim":0,"gear":0}, {"left":0,"right":0,"brake":0,"boost":0,"pad_left":1,"pad_right":1,"trim":1,"gear":1}, {"left":0,"right":0,"brake":0,"boost":1,"pad_left":1,"pad_right":1,"trim":2,"gear":2}, {"left":0,"right":0,"brake":1,"boost":1,"pad_left":2,"pad_right":2,"trim":3,"gear":3}, {"left":0,"right":0,"brake":1,"boost":1,"pad_left":2,"pad_right":2,"trim":3,"gear":4}, {"left":0,"right":0,"brake":1,"boost":1,"pad_left":2,"pad_right":3,"trim":4,"gear":5}, {"left":0,"right":0,"brake":1,"boost":2,"pad_left":3,"pad_right":4,"trim":5,"gear":6}, {"left":0,"right":1,"brake":2,"boost":3,"pad_left":4,"pad_right":5,"trim":6,"gear":7}]
+default_settings = {"height":360,"terrain":"flat","weather":"off","bonus":0}
+flat_terrain = {"left":0,"right":960,"rise":0,"rail_left":110,"rail_right":850,"bonus":0}
+ridge_terrain = {"left":238,"right":742,"rise":136,"rail_left":295,"rail_right":685,"bonus":100}
+crater_terrain = {"left":335,"right":704,"rise":220,"rail_left":391,"rail_right":648,"bonus":200}
+launch_flight = {"x": 385, "y": 94, "vx": 22, "vy": 5, "angle": 10, "spin": -4, "fuel": 100}
+
+@Frontend
+type = static
+path = %ROOT%
+src = assets
+
+@Route/GET /healthz
+run:
+    respond 200 "OK"
+
+@Route/GET /scores
+run:
+    quick = memory.get scores_quick
+    crew = memory.get scores_crew
+    ranked_quick = list.sort-by quick score desc
+    ranked_crew = list.sort-by crew score desc
+    quick_top = list.slice ranked_quick 0 10
+    crew_top = list.slice ranked_crew 0 10
+    board = {"quick": quick_top, "crew": crew_top}
+    respond 200 board
+
+@Route/GET /rooms
+run:
+    directory = memory.get room_directory
+    now_ms = now millis
+    board = {"rooms": directory, "now": now_ms}
+    respond 200 board
+
+@Websocket /ws
+on_connect:
+    id = ws.id
+    session = "connection:"
+    session += id
+    id_parts = str.split id "-"
+    tag = id_parts.[0]
+    tag_letters = str.split tag ""
+    short_tag = list.slice tag_letters 1 5
+    suffix = str.join short_tag ""
+    fallback = "Pilot "
+    fallback += suffix
+    binding = {"code": "", "name": fallback, "fallback": fallback, "custom": false, "last_chat": 0}
+    memory.set session binding --key-from-context
+    welcome = { "type": "welcome", "id": id }
+    ws.send /ws id welcome
+on_disconnect:
+    id = ws.id
+    session = "connection:"
+    session += id
+    memory.del session --key-from-context
+    memory.del id --key-from-context
+on_message:
+    # A socket joins once. Frames never select their own room or seat.
+    id = ws.id
+    session = "connection:"
+    session += id
+    binding = memory.get session --key-from-context
+    code = binding.code
+    frame = parse-json body
+    if frame.kind == "join" or frame.kind == "create" or frame.kind == "profile":
+        username = binding.fallback
+        custom = false
+        if frame.username != null:
+            raw_username = str.trim frame.username
+            if raw_username != "":
+                name_letters = str.split raw_username ""
+                name_limit = list.slice name_letters 1 25
+                username = str.join name_limit ""
+                custom = true
+        binding.name = username
+        binding.custom = custom
+        profile = {"type": "profile", "name": username, "custom": custom}
+    if code == "":
+        if frame.kind == "create":
+            token = uuid.v4
+            segments = str.split token "-"
+            code = segments.[0]
+            key = "room:"
+            key += code
+            now_ms = now millis
+            mode = "quick"
+            capacity = 4
+            if frame.mode == "crew":
+                mode = "crew"
+                capacity = 8
+            name = "Moon Crew"
+            if frame.name != null:
+                requested_name = str.trim frame.name
+                if requested_name != "":
+                    letters = str.split requested_name ""
+                    limited = list.slice letters 1 25
+                    name = str.join limited ""
+            listed = true
+            if frame.listed === false:
+                listed = false
+            room = { "type": "room", "code": code, "listed": listed, "listed_at": 0, "chat_id": token, "names": {}, "mode": mode, "capacity": capacity, "owners": {}, "seq": 0, "round": 0, "phase": "ready", "crew": [], "launch_crew": [], "name": name, "leader": "", "start_at": 0, "countdown": 0, "settle_at": 0, "result": null, "best": 0, "settings": default_settings, "terrain": flat_terrain, "ground": 454, "wind": 0, "wind_dir": 1, "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "touched": now_ms, "flight": launch_flight, "active": off, "reason": "" }
+            created = memory.cas key null room --key-from-context --ttl room_ttl
+            if created:
+                binding.code = code
+                memory.set session binding --key-from-context
+                ws.send /ws id profile
+                ws.send /ws id room
+            else:
+                message = { "type": "room_error", "message": "Try creating the room again." }
+                ws.send /ws id message
+        else if frame.kind == "join":
+            raw_code = str.trim frame.code
+            code = str.lower raw_code
+            key = "room:"
+            key += code
+            room = null
+            room = memory.get key --key-from-context
+            if room != null:
+                binding.code = code
+                memory.set session binding --key-from-context
+                ws.send /ws id profile
+                ws.send /ws id room
+            else:
+                message = { "type": "room_error", "message": "That room could not be found. Check the invite code." }
+                ws.send /ws id message
+        respond 204 ""
+    if frame.kind != "frame" and frame.kind != "settings" and frame.kind != "profile" and frame.kind != "chat" and frame.kind != "chat_history":
+        respond 204 ""
+
+    key = "room:"
+    key += code
+    previous = null
+    previous = memory.get key --key-from-context
+    if previous == null:
+        binding.code = ""
+        binding.last_chat = 0
+        memory.set session binding --key-from-context
+        memory.del id --key-from-context
+        message = { "type": "room_error", "message": "This room expired. Create or join another room." }
+        ws.send /ws id message
+        respond 204 ""
+    now_ms = now millis
+    if frame.kind == "profile":
+        memory.set session binding --key-from-context
+        ws.send /ws id profile
+        respond 204 ""
+    if frame.kind == "chat" or frame.kind == "chat_history":
+        # The socket binding selects the room. A client cannot name another room
+        # or attribute a message to a different connection.
+        chat_key = "chat:"
+        chat_key += previous.chat_id
+        history = null
+        history = memory.get chat_key --key-from-context
+        if history == null:
+            created_chat = memory.cas chat_key null empty_chat --key-from-context --ttl 1800
+            history = empty_chat
+            if not created_chat:
+                history = memory.get chat_key --key-from-context
+        if frame.kind == "chat_history":
+            if history.seq != frame.since:
+                ws.send /ws id history
+            respond 204 ""
+        since_post = now_ms - binding.last_chat
+        if since_post < 750:
+            chat_error = {"type": "chat_error", "message": "Wait a moment before sending another message."}
+            ws.send /ws id chat_error
+            respond 204 ""
+        if frame.text == null:
+            respond 204 ""
+        raw_text = str.trim frame.text
+        if raw_text == "":
+            chat_error = {"type": "chat_error", "message": "Enter a message first."}
+            ws.send /ws id chat_error
+            respond 204 ""
+        letters = str.split raw_text ""
+        limited = list.slice letters 1 161
+        text = str.join limited ""
+        number = history.seq + 1
+        entry = {"seq": number, "sender": id, "name": binding.name, "text": text}
+        messages = history.messages
+        append messages entry
+        recent = list.slice messages -40
+        update = {"type": "chat", "seq": number, "messages": recent}
+        saved = memory.cas chat_key history update --key-from-context --ttl 1800
+        if saved:
+            binding.last_chat = now_ms
+            memory.set session binding --key-from-context
+            ack = {"type": "chat_ack"}
+            ws.send /ws id ack
+            ws.send /ws id update
+        else:
+            chat_error = {"type": "chat_error", "message": "Chat changed at the same time. Send your message again."}
+            ws.send /ws id chat_error
+        respond 204 ""
+    if frame.kind == "settings":
+        if id != previous.leader or (previous.phase != "ready" and previous.phase != "landed" and previous.phase != "crashed"):
+            failure = {"type": "settings_error", "message": "The room leader can change conditions between flights."}
+            ws.send /ws id failure
+            respond 204 ""
+        height = to-number frame.height
+        if height == null or height < 360 or height > 1260:
+            failure = {"type": "settings_error", "message": "Choose a drop between 360 and 1,260 m."}
+            ws.send /ws id failure
+            respond 204 ""
+        terrain = flat_terrain
+        terrain_name = "flat"
+        if frame.terrain == "ridge":
+            terrain = ridge_terrain
+            terrain_name = "ridge"
+        else if frame.terrain == "crater":
+            terrain = crater_terrain
+            terrain_name = "crater"
+        weather = "off"
+        weather_bonus = 0
+        wind = 0
+        if frame.weather == "crosswind":
+            weather = "crosswind"
+            weather_bonus = 80
+            wind = 5
+        else if frame.weather == "gusts":
+            weather = "gusts"
+            weather_bonus = 160
+            wind = -12
+        bonus = ( height - 360 ) * 0.5 + terrain.bonus + weather_bonus
+        room = previous
+        room.settings = {"height": height, "terrain": terrain_name, "weather": weather, "bonus": bonus}
+        room.terrain = terrain
+        room.ground = launch_flight.y + height
+        room.wind = wind
+        room.wind_dir = 1
+        room.phase = "ready"
+        room.flight = launch_flight
+        room.active = off
+        room.result = null
+        room.reason = ""
+        room.pad = 600
+        room.pad_dir = -1
+        room.touched = now_ms
+        room.seq = previous.seq + 1
+        saved = memory.cas key previous room --key-from-context --ttl room_ttl
+        if saved:
+            ws.send /ws id room
+        else:
+            failure = {"type": "settings_error", "message": "The room changed. Apply conditions again."}
+            ws.send /ws id failure
+        respond 204 ""
+    input = off
+    input.seen = now_ms
+    input.username = binding.name
+    if frame.left === true:
+        input.left = 1
+    if frame.right === true:
+        input.right = 1
+    if frame.brake === true:
+        input.brake = 1
+    if frame.pad === true:
+        input.pad = 1
+    if frame.boost === true:
+        input.boost = 1
+    if frame.pad_left === true:
+        input.pad_left = 1
+    if frame.pad_right === true:
+        input.pad_right = 1
+    if frame.trim === true:
+        input.trim = 1
+    if frame.gear === true:
+        input.gear = 1
+    memory.set id input --key-from-context --ttl 7
+
+    room = previous
+    crew = []
+    crew_names = []
+    names = {}
+    pilots = []
+    previous_count = previous.crew.length
+    # Native run blocks have no loop. Read each occupied slot in order and
+    # compact claims whose heartbeat has expired or whose socket closed.
+    if previous_count > 0:
+        candidate = previous.crew.[0]
+        sample = null
+        sample = memory.get candidate --key-from-context
+        if sample != null:
+            append crew candidate
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
+            append pilots sample
+    if previous_count > 1:
+        candidate = previous.crew.[1]
+        sample = null
+        sample = memory.get candidate --key-from-context
+        if sample != null:
+            append crew candidate
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
+            append pilots sample
+    if previous_count > 2:
+        candidate = previous.crew.[2]
+        sample = null
+        sample = memory.get candidate --key-from-context
+        if sample != null:
+            append crew candidate
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
+            append pilots sample
+    if previous_count > 3:
+        candidate = previous.crew.[3]
+        sample = null
+        sample = memory.get candidate --key-from-context
+        if sample != null:
+            append crew candidate
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
+            append pilots sample
+    if previous_count > 4:
+        candidate = previous.crew.[4]
+        sample = null
+        sample = memory.get candidate --key-from-context
+        if sample != null:
+            append crew candidate
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
+            append pilots sample
+    if previous_count > 5:
+        candidate = previous.crew.[5]
+        sample = null
+        sample = memory.get candidate --key-from-context
+        if sample != null:
+            append crew candidate
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
+            append pilots sample
+    if previous_count > 6:
+        candidate = previous.crew.[6]
+        sample = null
+        sample = memory.get candidate --key-from-context
+        if sample != null:
+            append crew candidate
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
+            append pilots sample
+    if previous_count > 7:
+        candidate = previous.crew.[7]
+        sample = null
+        sample = memory.get candidate --key-from-context
+        if sample != null:
+            append crew candidate
+            pilot_name = sample.username
+            names.[candidate] = pilot_name
+            append crew_names pilot_name
+            append pilots sample
+
+    seat = crew.find-index it === id
+    count = crew.length
+    if seat == -1 and count < room.capacity:
+        if count == 0:
+            room.phase = "ready"
+            room.reason = ""
+            room.flight = launch_flight
+            room.active = off
+            room.result = null
+            room.pad = 600
+        append crew id
+        pilot_name = binding.name
+        names.[id] = pilot_name
+        append crew_names pilot_name
+        append pilots input
+        count = crew.length
+
+    layouts = quick_layouts
+    if room.mode == "crew":
+        layouts = crew_layouts
+    owners = layouts.[count]
+    room.crew = crew
+    room.names = names
+    room.owners = owners
+    changed = false
+    if crew != previous.crew or names != previous.names:
+        changed = true
+
+    leader = previous.leader
+    leader_seat = crew.find-index it === leader
+    if leader_seat < 0:
+        room.leader = crew.[0]
+        changed = true
+
+    if id == room.leader and frame.launch === true and frame.round == previous.round:
+        if room.phase == "ready" or room.phase == "landed" or room.phase == "crashed":
+            room.round = room.round + 1
+            room.phase = "countdown"
+            room.start_at = now_ms + 3000
+            room.countdown = 3
+            room.deadline = room.start_at + 90000
+            room.clock = now_ms
+            room.reason = ""
+            room.flight = launch_flight
+            room.pad = 600
+            room.pad_dir = -1
+            room.wind = 0
+            room.wind_dir = 1
+            if room.settings.weather == "crosswind":
+                room.wind = 5
+            else if room.settings.weather == "gusts":
+                room.wind = -12
+            room.result = null
+            room.active = off
+            changed = true
+
+    if room.phase == "countdown":
+        until_start = room.start_at - now_ms
+        if until_start <= 0:
+            room.launch_crew = crew
+            room.phase = "flying"
+            room.countdown = 0
+            room.clock = now_ms
+            changed = true
+        else:
+            number = 3
+            if until_start <= 1000:
+                number = 1
+            else if until_start <= 2000:
+                number = 2
+            if number != room.countdown:
+                room.countdown = number
+                changed = true
+
+    elapsed = now_ms - room.clock
+    if room.phase == "flying" and elapsed >= 42:
+        fresh_after = now_ms - 300
+        active = off
+        # A client may only activate controls assigned to its current seat.
+        index = owners.left
+        pilot = pilots.[index]
+        if pilot.seen >= fresh_after:
+            active.left = pilot.left
+        index = owners.right
+        pilot = pilots.[index]
+        if pilot.seen >= fresh_after:
+            active.right = pilot.right
+        index = owners.brake
+        pilot = pilots.[index]
+        if pilot.seen >= fresh_after:
+            active.brake = pilot.brake
+        if room.mode == "quick":
+            index = owners.pad
+            pilot = pilots.[index]
+            if pilot.seen >= fresh_after:
+                active.pad = pilot.pad
+        else:
+            index = owners.boost
+            pilot = pilots.[index]
+            if pilot.seen >= fresh_after:
+                active.boost = pilot.boost
+            index = owners.pad_left
+            pilot = pilots.[index]
+            if pilot.seen >= fresh_after:
+                active.pad_left = pilot.pad_left
+            index = owners.pad_right
+            pilot = pilots.[index]
+            if pilot.seen >= fresh_after:
+                active.pad_right = pilot.pad_right
+            index = owners.trim
+            pilot = pilots.[index]
+            if pilot.seen >= fresh_after:
+                active.trim = pilot.trim
+            index = owners.gear
+            pilot = pilots.[index]
+            if pilot.seen >= fresh_after:
+                active.gear = pilot.gear
+
+        dt = elapsed / 1000
+        if dt > 0.1:
+            dt = 0.1
+        flight = room.flight
+        if flight.fuel <= 0:
+            active.left = 0
+            active.right = 0
+            active.brake = 0
+            active.boost = 0
+            active.trim = 0
+
+        if room.settings.weather == "gusts":
+            room.wind = room.wind + 8 * room.wind_dir * dt
+            if room.wind >= 17:
+                room.wind = 17
+                room.wind_dir = -1
+            else if room.wind <= -17:
+                room.wind = -17
+                room.wind_dir = 1
+
+        jets = active.left + active.right
+        balance = active.left - active.right
+        air_drag = 1 - dt * ( 0.18 + active.brake * 1.9 )
+        fall_drag = 1 - dt * ( 0.05 + active.brake * 0.85 )
+        spin_drag = 1 - dt * ( 0.8 + active.brake * 2 + active.trim * 3 )
+        flight.vx = ( flight.vx + ( flight.angle * 0.55 + balance * 30 + room.wind ) * dt ) * air_drag
+        flight.vy = ( flight.vy + ( 8 - jets * 13 - active.boost * 46 ) * dt ) * fall_drag
+        flight.spin = ( flight.spin + ( balance * 72 + room.wind * 0.42 - flight.angle * ( 0.85 + active.trim * 7 ) ) * dt ) * spin_drag
+        flight.angle = flight.angle + flight.spin * dt
+        flight.x = flight.x + flight.vx * dt
+        flight.y = flight.y + flight.vy * dt
+        flight.fuel = flight.fuel - ( jets * 5 + active.brake * 4 + active.boost * 12 + active.trim * 2 ) * dt
+        if flight.fuel < 0:
+            flight.fuel = 0
+        if flight.y < 78:
+            flight.y = 78
+            flight.vy = 0
+
+        pad_motion = room.pad_dir * active.pad
+        if room.mode == "crew":
+            pad_motion = active.pad_right - active.pad_left
+            if pad_motion != 0:
+                room.pad_dir = pad_motion
+        room.pad = room.pad + pad_motion * 132 * dt
+        if room.pad < room.terrain.rail_left:
+            room.pad = room.terrain.rail_left
+            if room.mode == "quick":
+                room.pad_dir = 1
+        else if room.pad > room.terrain.rail_right:
+            room.pad = room.terrain.rail_right
+            if room.mode == "quick":
+                room.pad_dir = -1
+
+        # Sample the same slopes that the client draws. The pad stays on the
+        # flat rail with enough clearance for both landing legs.
+        ground = room.ground
+        clearance = 0
+        if room.terrain.rise > 0:
+            if flight.x < room.terrain.left:
+                clearance = ( room.terrain.left - flight.x ) * room.terrain.rise / room.terrain.left
+            else if flight.x > room.terrain.right:
+                clearance = ( flight.x - room.terrain.right ) * room.terrain.rise / ( 960 - room.terrain.right )
+        surface = ground - clearance
+        offset = flight.x - room.pad
+        if flight.x < 30 or flight.x > 930:
+            room.phase = "crashed"
+            room.reason = "You clipped the hangar wall."
+        else if clearance > 0 and flight.y >= surface:
+            flight.y = surface
+            room.phase = "crashed"
+            room.reason = "You hit the rising terrain outside the landing rail."
+        else if flight.y >= ground:
+            flight.y = ground
+            if offset < -46 or offset > 46:
+                room.phase = "crashed"
+                room.reason = "You missed the pad."
+            else if flight.vy > 58 or flight.vx < -42 or flight.vx > 42:
+                room.phase = "crashed"
+                room.reason = "Too much speed at touchdown."
+            else if room.mode == "crew" and active.gear != 1:
+                room.phase = "crashed"
+                room.reason = "The landing gear was up."
+            else if flight.angle < -19 or flight.angle > 19:
+                room.phase = "crashed"
+                room.reason = "The ship tipped on touchdown."
+            else:
+                # Award the score from the approach before the gear absorbs it.
+                impact = flight.vy
+                sideways = flight.vx
+                tilt = flight.angle
+                if sideways < 0:
+                    sideways = 0 - sideways
+                if tilt < 0:
+                    tilt = 0 - tilt
+                if offset < 0:
+                    offset = 0 - offset
+                # Only seated pilots present at liftoff and at impact count.
+                # The result keeps their display names even after seat rotation.
+                launch_crew = room.launch_crew
+                landing_crew = []
+                if count > 0:
+                    candidate = crew.[0]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 1:
+                    candidate = crew.[1]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 2:
+                    candidate = crew.[2]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 3:
+                    candidate = crew.[3]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 4:
+                    candidate = crew.[4]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 5:
+                    candidate = crew.[5]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 6:
+                    candidate = crew.[6]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                if count > 7:
+                    candidate = crew.[7]
+                    if launch_crew contains candidate:
+                        pilot_name = names.[candidate]
+                        append landing_crew pilot_name
+                credited = landing_crew.length
+                crew_bonus = 0
+                if credited > 1:
+                    crew_bonus = ( credited - 1 ) * crew_bonus_per_pilot
+                points = 500 + crew_bonus + room.settings.bonus + flight.fuel * 2 + 120 * ( 1 - impact / 58 ) + 70 * ( 1 - offset / 46 ) + 60 * ( 1 - sideways / 42 ) + 50 * ( 1 - tilt / 19 )
+                room.result = {"score": points, "bonus": room.settings.bonus, "crew_bonus": crew_bonus, "crew": landing_crew, "players": credited, "record": false, "fuel": flight.fuel, "descent": impact, "sideways": sideways, "tilt": tilt, "offset": offset}
+                room.phase = "touchdown"
+                room.settle_at = now_ms + 1250
+                flight.vy = 0 - ( 17 + impact * 0.37 )
+                flight.vx = flight.vx * 0.24
+                flight.spin = 0 - flight.angle * 2
+        else if now_ms >= room.deadline:
+            room.phase = "crashed"
+            room.reason = "The landing window closed."
+
+        if room.phase != "flying":
+            active = off
+        room.flight = flight
+        room.active = active
+        room.clock = now_ms
+        changed = true
+
+    if previous.phase == "touchdown" and room.phase == "touchdown" and elapsed >= 42:
+        dt = elapsed / 1000
+        if dt > 0.1:
+            dt = 0.1
+        flight = room.flight
+        flight.vy = flight.vy + 72 * dt
+        flight.y = flight.y + flight.vy * dt
+        flight.x = flight.x + flight.vx * dt
+        flight.vx = flight.vx * ( 1 - 4 * dt )
+        flight.angle = flight.angle * ( 1 - 4 * dt )
+        if flight.y >= room.ground:
+            flight.y = room.ground
+            flight.vy = 0
+        if now_ms >= room.settle_at:
+            room.phase = "landed"
+            room.reason = "Nice work, ground crew."
+            flight.y = room.ground
+            flight.vx = 0
+            flight.vy = 0
+            flight.angle = 0
+            if room.result.players > 0 and room.result.score > room.best:
+                room.best = room.result.score
+                room.result.record = true
+        room.flight = flight
+        room.clock = now_ms
+        changed = true
+
+    finished = false
+    if (room.phase == "landed" or room.phase == "crashed") and room.phase != previous.phase:
+        finished = true
+        if count > 1:
+            rotated = list.slice crew 1
+            first = crew.[0]
+            append rotated first
+            room.crew = rotated
+
+    idle_ms = now_ms - previous.touched
+    since_listing = now_ms - previous.listed_at
+    advertise = false
+    if room.listed and (since_listing >= room_refresh_ms or names != previous.names or room.phase != previous.phase):
+        advertise = true
+        room.listed_at = now_ms
+    if changed or advertise or idle_ms >= room_refresh_ms:
+        room.seq = previous.seq + 1
+        room.touched = now_ms
+        saved = memory.cas key previous room --key-from-context --ttl room_ttl
+        if saved:
+            if advertise:
+                expires = now_ms + room_ttl * 1000
+                listing = {"code": code, "name": room.name, "mode": room.mode, "players": count, "crew": crew_names, "capacity": room.capacity, "phase": room.phase, "seen": now_ms, "expires": expires}
+                directory = memory.get room_directory
+                next_directory = directory
+                index = next_directory.find-index it.code === code
+                if index >= 0:
+                    next_directory.remove index
+                append next_directory listing
+                recent_rooms = list.slice next_directory -48
+                # A simultaneous update can win the CAS. This room advertises
+                # again on its next refresh.
+                memory.cas room_directory directory recent_rooms
+            if finished and room.phase == "landed" and room.result.players > 0:
+                entry = {"name": room.name, "score": room.result.score, "players": room.result.players, "crew": room.result.crew, "crew_bonus": room.result.crew_bonus, "height": room.settings.height, "terrain": room.settings.terrain, "weather": room.settings.weather}
+                if room.mode == "crew":
+                    memory.push scores_crew entry
+                else:
+                    memory.push scores_quick entry
+        else:
+            room = memory.get key --key-from-context
+
+    # Reply to this socket only. Its heartbeat picks up the latest shared state.
+    ws.send /ws id room
