@@ -1,39 +1,72 @@
-# Multiplayer Worm
+# Moon Garage
 
-Two or more players share a board in their browsers. Move with the arrow keys
-and collect food to grow and score. Vectrune serves the page and handles joins,
-moves, scoring, and disconnects over a WebSocket.
+One battered ship, one moving landing pad, and up to four people in the
+cockpit. Land within 75 seconds. Align with the pad, level the ship, and
+slow down before touchdown. If you crash, launch another flight.
 
-## Run locally
+## Play locally
 
-From this repository, with Vectrune 0.3.17 installed:
+Run with Vectrune 0.3.17:
 
 ```sh
-vectrune worm_game.rune
+vectrune moon_garage.rune
 ```
 
-Open `http://127.0.0.1:3000/` in two tabs to try multiplayer. Move in one tab
-and watch the other tab update. The game starts fresh whenever the process
-restarts.
+Open http://127.0.0.1:3000/. Open a second tab or browser to play with another
+person. For a local network game, add `--host 0.0.0.0` and share the URL using
+the host computer's LAN address.
 
-## Run behind a reverse proxy
+| Hold | Control |
+| --- | --- |
+| A or Left Arrow | Left jet |
+| D or Right Arrow | Right jet |
+| Space | Brake |
+| S or Down Arrow | Slide pad, then release to stop it |
 
-Package `worm_game.rune`, `worm_colors.json`, `assets/`, and `LICENSE.txt` together. Start one
-Vectrune instance with `vectrune worm_game.rune --host 0.0.0.0 --port 3000` on the
-private network behind the proxy. The instance serves the page at `/`, the
-WebSocket at `/ws`, and a health check at `/healthz`.
+The cockpit buttons also work with mouse or touch. A solo player gets all
+four controls. With two players, the first gets Left Jet and Brake, and the
+second gets Right Jet and Slide Pad. With three players, the first gets Left
+Jet and Slide Pad, the second gets Right Jet, and the third gets Brake.
+With four players, each gets one control. Additional connections spectate
+until a seat opens. Controls rotate between flights.
 
-Use an HTTPS entry point. For example, if players visit `/team/dev/worm/`, strip
-that prefix at the proxy so `/team/dev/worm/` reaches `/` and
-`/team/dev/worm/ws` reaches `/ws`. Preserve WebSocket upgrades and redirect the
-bare `/team/dev/worm` path to its trailing-slash form. The browser uses the page
-path to find the socket and switches to `wss://` on HTTPS.
+Use **Enable sound** to hear the game while spectating. Launching the flight
+or using your first control also enables audio. Sound effects are synthesized
+in the browser, with a mute toggle in the header.
 
-Keep the game on a single replica. A restart clears scores, and separate
-replicas each have their own board and connections. This example has one shared
-room. Use the hosting environment's access controls to limit who can join.
+## Smoke test
+
+With Node.js 22 or newer and Vectrune installed, run from the repo root:
+
+```sh
+node scripts/smoke.mjs
+```
+
+Set `VECTRUNE_BIN` to test a specific executable. The test starts its own
+server and checks solo through four-player controls, spectating, reassigning
+controls on disconnect, a shared crash, and a successful two-player landing.
+
+## Host behind a reverse proxy
+
+Package `moon_garage.rune`, `assets/`, and `LICENSE.txt` together and run:
+
+```sh
+vectrune moon_garage.rune --host 0.0.0.0 --port 3000
+```
+
+Keep a single replica behind the proxy. Vectrune runs the simulation and
+lobby in process memory. It uses browser input messages to wake the simulation
+and its own clock to advance the flight. Restarting the process resets the room.
+
+Use an HTTPS entry point and preserve WebSocket upgrades. If the public path
+is `/team/dev/moon-garage/`, redirect the bare path to the trailing-slash form
+and strip the prefix when proxying. The page and assets resolve relative to
+that path, and `/team/dev/moon-garage/ws` reaches `/ws` on the Rune process.
+Use `/healthz` on the upstream process for health checks. This prototype has a
+single shared room. Use the hosting environment's access controls to limit
+who can join.
 
 ## License
 
 The [Vectrune Games Source-Available License](LICENSE.txt) applies to this
-example. Keep the license with any authorized copies or builds.
+game. Keep the license with any authorized copies or builds.

@@ -1,0 +1,236 @@
+#!RUNE
+
+@App
+name = Moon Garage
+type = Rest
+port = 3000
+run:
+    initial = { "type": "room", "seq": 0, "round": 0, "phase": "ready", "crew": [null, null, null, null], "pad": 600, "pad_dir": -1, "deadline": 0, "clock": 0, "flight": launch_flight, "active": off, "reason": "" }
+    memory.set moon_garage initial
+
+@Values
+off = {"left": 0, "right": 0, "brake": 0, "pad": 0}
+launch_flight = {"x": 385, "y": 122, "vx": 34, "vy": 20, "angle": 10, "spin": -4, "fuel": 100}
+
+@Frontend
+type = static
+path = %ROOT%
+src = assets
+
+@Route/GET /healthz
+run:
+    respond 200 "OK"
+
+@Websocket /ws
+on_connect:
+    id = ws.id
+    welcome = { "type": "welcome", "id": id }
+    ws.send /ws id welcome
+    room = memory.get moon_garage
+    ws.send /ws id room
+on_disconnect:
+    id = ws.id
+    memory.del id --key-from-context
+on_message:
+    # Use the connection ID from the WebSocket. Clients only supply input.
+    id = ws.id
+    frame = parse-json body
+    if frame.kind != "frame":
+        respond 204 ""
+    now_ms = now millis
+    input = off
+    input.seen = now_ms
+    if frame.left === true:
+        input.left = 1
+    if frame.right === true:
+        input.right = 1
+    if frame.brake === true:
+        input.brake = 1
+    if frame.pad === true:
+        input.pad = 1
+    memory.set id input --key-from-context --ttl 7
+
+    previous = memory.get moon_garage
+    room = previous
+    a = previous.crew.[0]
+    b = previous.crew.[1]
+    c = previous.crew.[2]
+    d = previous.crew.[3]
+    pa = null
+    pb = null
+    pc = null
+    pd = null
+    if a != null:
+        pa = memory.get a --key-from-context
+    if b != null:
+        pb = memory.get b --key-from-context
+    if c != null:
+        pc = memory.get c --key-from-context
+    if d != null:
+        pd = memory.get d --key-from-context
+
+    # Compact live seats in join order before filling a vacancy.
+    if pd == null:
+        d = null
+    if pc == null:
+        c = d
+        pc = pd
+        d = null
+        pd = null
+    if pb == null:
+        b = c
+        pb = pc
+        c = d
+        pc = pd
+        d = null
+        pd = null
+    if pa == null:
+        a = b
+        pa = pb
+        b = c
+        pb = pc
+        c = d
+        pc = pd
+        d = null
+        pd = null
+
+    if id != a and id != b and id != c and id != d:
+        if a == null:
+            a = id
+            pa = input
+            room.phase = "ready"
+            room.reason = ""
+            room.flight = launch_flight
+            room.active = off
+            room.pad = 600
+        else if b == null:
+            b = id
+            pb = input
+        else if c == null:
+            c = id
+            pc = input
+        else if d == null:
+            d = id
+            pd = input
+
+    room.crew = [a, b, c, d]
+    changed = false
+    if a != previous.crew.[0] or b != previous.crew.[1] or c != previous.crew.[2] or d != previous.crew.[3]:
+        changed = true
+
+    if (id == a or id == b or id == c or id == d) and frame.launch === true and frame.round == previous.round and room.phase != "flying":
+        room.round = room.round + 1
+        room.phase = "flying"
+        room.reason = ""
+        room.flight = launch_flight
+        room.pad = 600
+        room.pad_dir = -1
+        room.deadline = now_ms + 75000
+        room.clock = now_ms
+        room.active = off
+        changed = true
+
+    elapsed = now_ms - room.clock
+    if room.phase == "flying" and elapsed >= 42:
+        # Ownership by crew size. Keep this layout in sync with the cockpit.
+        right_pilot = pa
+        brake_pilot = pa
+        pad_pilot = pa
+        if b != null:
+            right_pilot = pb
+            pad_pilot = pb
+        if c != null:
+            brake_pilot = pc
+            pad_pilot = pa
+        if d != null:
+            pad_pilot = pd
+
+        fresh_after = now_ms - 300
+        active = off
+        if pa.seen >= fresh_after:
+            active.left = pa.left
+        if right_pilot.seen >= fresh_after:
+            active.right = right_pilot.right
+        if brake_pilot.seen >= fresh_after:
+            active.brake = brake_pilot.brake
+        if pad_pilot.seen >= fresh_after:
+            active.pad = pad_pilot.pad
+
+        dt = elapsed / 1000
+        if dt > 0.1:
+            dt = 0.1
+        flight = room.flight
+        if flight.fuel <= 0:
+            active.left = 0
+            active.right = 0
+            active.brake = 0
+
+        jets = active.left + active.right
+        balance = active.left - active.right
+        air_drag = 1 - dt * ( 0.18 + active.brake * 1.9 )
+        fall_drag = 1 - dt * ( 0.05 + active.brake * 1.6 )
+        spin_drag = 1 - dt * ( 0.8 + active.brake * 2 )
+        flight.vx = ( flight.vx + ( flight.angle * 0.55 + balance * 30 ) * dt ) * air_drag
+        flight.vy = ( flight.vy + ( 30 - jets * 27 ) * dt ) * fall_drag
+        flight.spin = ( flight.spin + ( balance * 72 - flight.angle * 0.85 ) * dt ) * spin_drag
+        flight.angle = flight.angle + flight.spin * dt
+        flight.x = flight.x + flight.vx * dt
+        flight.y = flight.y + flight.vy * dt
+        flight.fuel = flight.fuel - ( jets * 5 + active.brake * 4 ) * dt
+        if flight.fuel < 0:
+            flight.fuel = 0
+        if flight.y < 42:
+            flight.y = 42
+            flight.vy = 0
+
+        if active.pad == 1:
+            room.pad = room.pad + room.pad_dir * 132 * dt
+            if room.pad < 110:
+                room.pad = 110
+                room.pad_dir = 1
+            else if room.pad > 850:
+                room.pad = 850
+                room.pad_dir = -1
+
+        offset = flight.x - room.pad
+        if flight.x < 30 or flight.x > 930:
+            room.phase = "crashed"
+            room.reason = "You clipped the hangar wall."
+        else if flight.y >= 451:
+            flight.y = 451
+            if offset < -46 or offset > 46:
+                room.phase = "crashed"
+                room.reason = "You missed the pad."
+            else if flight.vy > 58 or flight.vx < -42 or flight.vx > 42:
+                room.phase = "crashed"
+                room.reason = "Too much speed at touchdown."
+            else if flight.angle < -19 or flight.angle > 19:
+                room.phase = "crashed"
+                room.reason = "The ship tipped on touchdown."
+            else:
+                room.phase = "landed"
+                room.reason = "Nice work, ground crew."
+        else if now_ms >= room.deadline:
+            room.phase = "crashed"
+            room.reason = "The landing window closed."
+
+        if room.phase != "flying":
+            active = off
+            # Rotate the crew after touchdown so everyone gets a different job.
+            if d != null:
+                room.crew = [b, c, d, a]
+            else if c != null:
+                room.crew = [b, c, a, null]
+            else if b != null:
+                room.crew = [b, a, null, null]
+
+        room.flight = flight
+        room.active = active
+        room.clock = now_ms
+        changed = true
+
+    if changed:
+        room.seq = previous.seq + 1
+        saved = memory.cas moon_garage previous room
+        if saved:
+            ws.broadcast /ws room

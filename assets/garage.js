@@ -1,0 +1,239 @@
+import { GarageAudio } from './audio.js';
+import { hangar } from './hangar.js';
+
+const element = (id) => document.getElementById(id);
+const buttons = [...document.querySelectorAll('[data-control]')];
+const ownerLayouts = [[], [0, 0, 0, 0], [0, 1, 0, 1], [0, 1, 2, 0], [0, 1, 2, 3]];
+const inputByKey = {
+  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+  Space: 'brake', KeyS: 'pad', ArrowDown: 'pad',
+};
+const seats = Array.from({ length: 4 }, (_, index) => {
+  const seat = document.createElement('span');
+  seat.className = 'seat';
+  seat.textContent = index + 1;
+  element('crew').append(seat);
+  return seat;
+});
+const silent = { left: 0, right: 0, brake: 0, pad: 0 };
+const audio = new GarageAudio();
+const draw = hangar(element('hangar'));
+const held = new Map();
+let socket;
+let playerId;
+let room;
+let roomAt = 0;
+let owned = new Set();
+let flightRequested = false;
+let retry;
+let copyTimer;
+let rosterSignature = '';
+
+function sendFrame() {
+  if (socket?.readyState !== WebSocket.OPEN || !playerId || socket.bufferedAmount > 2048) return;
+  const pressed = new Set(held.values());
+  socket.send(JSON.stringify({
+    kind: 'frame',
+    round: room?.round ?? 0,
+    launch: flightRequested,
+    left: pressed.has('left'),
+    right: pressed.has('right'),
+    brake: pressed.has('brake'),
+    pad: pressed.has('pad'),
+  }));
+}
+
+function renderHeld() {
+  for (const button of buttons) {
+    button.dataset.held = [...held.values()].includes(button.dataset.control);
+  }
+}
+
+function releaseAll() {
+  if (!held.size) return;
+  held.clear();
+  renderHeld();
+  sendFrame();
+}
+
+function unlockAudio() {
+  audio.unlock();
+  if (!audio.context) return;
+  element('sound').textContent = audio.enabled ? 'Sound on' : 'Sound off';
+  element('sound').setAttribute('aria-pressed', audio.enabled);
+}
+
+function changeInput(source, control, down) {
+  if (down) {
+    if (!owned.has(control) || room?.phase !== 'flying' || held.has(source)) return;
+    unlockAudio();
+    held.set(source, control);
+  } else if (!held.delete(source)) {
+    return;
+  }
+  renderHeld();
+  sendFrame();
+}
+
+function renderRoster(force = false) {
+  const crew = room?.crew ?? [];
+  const seatIndex = playerId ? crew.indexOf(playerId) : -1;
+  const count = crew.filter(Boolean).length;
+  const signature = JSON.stringify([playerId, crew]);
+  if (force || signature !== rosterSignature) {
+    rosterSignature = signature;
+    releaseAll();
+    owned = new Set();
+    const layout = ownerLayouts[count];
+    buttons.forEach((button, index) => {
+      const owner = layout[index];
+      const mine = owner !== undefined && owner === seatIndex;
+      if (mine) owned.add(button.dataset.control);
+      button.dataset.owned = mine;
+      button.querySelector('.owner').textContent = mine ? 'Yours' : owner === undefined ? '' : `Seat ${owner + 1}`;
+    });
+    seats.forEach((seat, index) => {
+      seat.dataset.filled = Boolean(crew[index]);
+      seat.dataset.you = index === seatIndex;
+      seat.title = index === seatIndex ? 'Your seat' : crew[index] ? `Seat ${index + 1} occupied` : `Seat ${index + 1} open`;
+    });
+    const connected = socket?.readyState === WebSocket.OPEN && Boolean(playerId);
+    element('crew-status').textContent = !connected ? 'Waiting for a connection…'
+      : seatIndex >= 0 ? `Seat ${seatIndex + 1} · ${count}/4 players`
+      : count === 4 ? 'Spectating · 4/4 players' : 'Claiming a seat…';
+  }
+  const flying = room?.phase === 'flying';
+  for (const button of buttons) {
+    const control = button.dataset.control;
+    button.disabled = !flying || !owned.has(control);
+    button.dataset.active = Boolean(flying && room.active[control]);
+  }
+  element('launch').disabled = seatIndex < 0 || flying || flightRequested || socket?.readyState !== WebSocket.OPEN;
+}
+
+function renderRoom() {
+  renderRoster();
+  const phase = room?.phase ?? 'ready';
+  const mission = element('mission');
+  mission.hidden = phase === 'flying';
+  mission.dataset.phase = phase;
+  const [title, description] = phase === 'landed' ? ['Touchdown!', room.reason]
+    : phase === 'crashed' ? ['Well, that happened.', room.reason] : ['Ready for descent?', 'Line up over the pad. Brake before touchdown.'];
+  element('mission-title').textContent = title;
+  element('mission-copy').textContent = description;
+  element('round').textContent = `Flight ${String(room?.round || 1).padStart(2, '0')}`;
+  element('launch').textContent = phase === 'ready' ? 'Launch flight' : 'Fly again';
+  const flight = room?.flight;
+  if (!flight) return;
+  element('fuel').textContent = `${Math.ceil(flight.fuel)}%`;
+  element('fuel').dataset.danger = flight.fuel < 20;
+  element('fuel-meter').value = flight.fuel;
+  element('descent').firstChild.nodeValue = `${Math.round(flight.vy)} `;
+  element('descent').dataset.danger = flight.vy > 58;
+  element('tilt').textContent = `${Math.round(flight.angle)}°`;
+  element('tilt').dataset.danger = Math.abs(flight.angle) > 19;
+  const seconds = phase === 'ready' ? 75 : Math.max(0, Math.ceil((room.deadline - room.clock) / 1000));
+  element('clock').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function setConnection(online, label) {
+  element('connection').dataset.online = online;
+  element('connection').textContent = label;
+}
+
+function connect() {
+  const url = new URL('ws', location.href);
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const connection = new WebSocket(url);
+  socket = connection;
+  connection.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.type === 'welcome') {
+      playerId = message.id;
+      setConnection(true, 'Live');
+      sendFrame();
+      return;
+    }
+    if (message.type !== 'room' || (room && message.seq <= room.seq)) return;
+    const previous = room;
+    room = message;
+    roomAt = performance.now();
+    if (room.round !== previous?.round || room.phase === 'flying') flightRequested = false;
+    if (previous && room.phase !== previous.phase) {
+      audio.cue(room.phase);
+      if (room.phase !== 'flying') releaseAll();
+    }
+    if (previous?.flight.fuel >= 20 && room.flight.fuel < 20) audio.cue('fuel');
+    audio.engines(room.phase === 'flying' ? room.active : silent);
+    renderRoom();
+  });
+  connection.addEventListener('close', () => {
+    releaseAll();
+    audio.engines(silent);
+    playerId = undefined;
+    room = undefined;
+    flightRequested = false;
+    setConnection(false, 'Reconnecting');
+    renderRoom();
+    retry = setTimeout(connect, 1300);
+  });
+}
+
+for (const button of buttons) {
+  button.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    changeInput(event.pointerId, button.dataset.control, true);
+  });
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    button.addEventListener(end, (event) => changeInput(event.pointerId, button.dataset.control, false));
+  }
+}
+window.addEventListener('keydown', (event) => {
+  const control = inputByKey[event.code];
+  if (!control || event.ctrlKey || event.metaKey || event.altKey || !owned.has(control) || room?.phase !== 'flying') return;
+  if (event.code === 'Space' && event.target.closest?.('.utility')) return;
+  event.preventDefault();
+  changeInput(event.code, control, true);
+});
+window.addEventListener('keyup', (event) => {
+  if (held.has(event.code)) event.preventDefault();
+  changeInput(event.code, inputByKey[event.code], false);
+});
+window.addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseAll();
+});
+window.addEventListener('pagehide', () => {
+  clearTimeout(retry);
+  releaseAll();
+});
+
+element('launch').addEventListener('click', () => {
+  unlockAudio();
+  flightRequested = true;
+  renderRoster();
+  sendFrame();
+});
+element('sound').addEventListener('click', () => {
+  if (audio.context) audio.setEnabled(!audio.enabled);
+  unlockAudio();
+});
+element('invite').addEventListener('click', async () => {
+  clearTimeout(copyTimer);
+  try {
+    await navigator.clipboard.writeText(location.href);
+    element('invite').textContent = 'Invite copied';
+  } catch {
+    element('invite').textContent = 'Share this page URL';
+  }
+  copyTimer = setTimeout(() => { element('invite').textContent = 'Copy invite'; }, 1700);
+});
+
+setInterval(sendFrame, 56);
+connect();
+requestAnimationFrame(function animate(time) {
+  draw(room, time - roomAt, time);
+  requestAnimationFrame(animate);
+});
