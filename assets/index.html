@@ -24,22 +24,35 @@
       </div>
     </header>
 
-    <section class="hangar" aria-label="Flight deck">
+    <section id="flight-deck" class="hangar" data-preview="true" aria-label="Flight deck">
       <canvas id="hangar" width="960" height="540" aria-label="The ship and moving landing pad"></canvas>
       <div id="telemetry" class="telemetry" aria-label="Flight readings" hidden>
         <div><span>Fuel</span><strong id="fuel">100%</strong><meter id="fuel-meter" min="0" max="100" value="100" aria-label="Fuel"></meter></div>
-        <div><span>Descent</span><strong id="descent">20 <small>m/s</small></strong></div>
+        <div><span>Descent</span><strong id="descent">5 <small>m/s</small></strong></div>
         <div><span>Tilt</span><strong id="tilt">10°</strong></div>
-        <div><span>Time</span><strong id="clock">1:15</strong></div>
+        <div><span>Time</span><strong id="clock">1:30</strong></div>
         <div id="gear-readout" hidden><span>Gear</span><strong id="gear-status">Up</strong></div>
       </div>
-      <section id="lobby" class="mission lobby" aria-labelledby="lobby-title">
+      <div id="mission" class="mission" hidden>
+        <p id="round" class="round">Flight 01</p>
+        <h2 id="mission-title">Ready for descent?</h2>
+        <p id="mission-copy">Line up over the pad. Brake before touchdown.</p>
+        <p id="flight-score" class="flight-score" hidden></p>
+        <p id="leader-wait" class="leader-wait" hidden>Waiting for the room leader to start.</p>
+        <button id="launch" type="button" disabled>Launch flight</button>
+      </div>
+    </section>
+
+    <div id="title-view" class="title-grid">
+      <section id="lobby" class="title-panel" aria-labelledby="lobby-title">
         <h2 id="lobby-title">Find your crew</h2>
         <fieldset class="modes">
           <legend>Choose a flight</legend>
           <label><input type="radio" name="mode" value="quick" checked><span><strong>Quick Flight</strong><small>1–4 players · 4 controls</small></span></label>
           <label><input type="radio" name="mode" value="crew"><span><strong>Full Crew</strong><small>1–8 players · 8 controls</small></span></label>
         </fieldset>
+        <label class="crew-name" for="crew-name">Crew name <small>Optional</small></label>
+        <input id="crew-name" type="text" maxlength="24" autocomplete="off" placeholder="Moon Crew">
         <button id="create" class="primary" type="button" disabled>Create room</button>
         <form id="join-form">
           <label for="room-code">Invite code</label>
@@ -50,13 +63,21 @@
         </form>
         <p id="lobby-status" role="status"></p>
       </section>
-      <div id="mission" class="mission" hidden>
-        <p id="round" class="round">Flight 01</p>
-        <h2 id="mission-title">Ready for descent?</h2>
-        <p id="mission-copy">Line up over the pad. Brake before touchdown.</p>
-        <button id="launch" type="button" disabled>Launch flight</button>
-      </div>
-    </section>
+      <section class="title-panel scoreboard" aria-labelledby="scores-title">
+        <h2 id="scores-title">Landing leaderboard</h2>
+        <p>Up to 1,000 points for a soft, centered landing with fuel to spare.</p>
+        <div class="score-columns">
+          <div>
+            <h3>Quick Flight</h3>
+            <ol id="scores-quick"><li>Loading scores…</li></ol>
+          </div>
+          <div>
+            <h3>Full Crew</h3>
+            <ol id="scores-crew"><li>Loading scores…</li></ol>
+          </div>
+        </div>
+      </section>
+    </div>
 
     <section id="cockpit" class="cockpit" hidden aria-labelledby="control-title">
       <div class="section-line">

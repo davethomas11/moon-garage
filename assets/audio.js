@@ -70,28 +70,46 @@ export class GarageAudio {
     oscillator.stop(time + duration);
   }
 
+  burst(start, duration, cutoff, volume) {
+    const time = this.context.currentTime + start;
+    const noise = this.context.createBufferSource();
+    const filter = this.context.createBiquadFilter();
+    const gain = this.context.createGain();
+    noise.buffer = this.noise;
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(cutoff, time);
+    filter.frequency.exponentialRampToValueAtTime(80, time + duration);
+    gain.gain.setValueAtTime(volume, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+    noise.connect(filter).connect(gain).connect(this.output);
+    noise.start(time);
+    noise.stop(time + duration);
+  }
+
   cue(name) {
     if (!this.enabled || this.context?.state !== 'running') return;
-    if (name === 'flying') {
+    if (name === 'countdown') {
+      this.tone(460, 460, 0, 0.13, 'triangle', 0.24);
+    } else if (name === 'flying') {
       this.tone(185, 430, 0, 0.22, 'sawtooth', 0.12);
       this.tone(520, 740, 0.14, 0.18);
+    } else if (name === 'touchdown') {
+      this.burst(0, 0.26, 4800, 0.48);
+      this.tone(113, 58, 0, 0.23, 'triangle', 0.45);
+      this.tone(890, 220, 0.025, 0.16, 'square', 0.11);
+      this.burst(0.45, 0.13, 2700, 0.19);
+      this.tone(565, 171, 0.45, 0.12, 'triangle', 0.17);
     } else if (name === 'landed') {
       [392, 494, 587, 784].forEach((note, index) => this.tone(note, note, index * 0.105, 0.25));
+      for (const time of [0.42, 0.73, 1.03, 1.47, 1.82]) {
+        this.burst(time, 0.28, 4250, 0.22);
+      }
     } else if (name === 'crashed') {
-      const time = this.context.currentTime;
-      const burst = this.context.createBufferSource();
-      const filter = this.context.createBiquadFilter();
-      const gain = this.context.createGain();
-      burst.buffer = this.noise;
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(1450, time);
-      filter.frequency.exponentialRampToValueAtTime(90, time + 0.55);
-      gain.gain.setValueAtTime(0.75, time);
-      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.58);
-      burst.connect(filter).connect(gain).connect(this.output);
-      burst.start(time);
-      burst.stop(time + 0.6);
-      this.tone(150, 43, 0, 0.46, 'square', 0.16);
+      this.burst(0, 1.08, 2650, 0.82);
+      this.burst(0.16, 0.67, 700, 0.53);
+      this.tone(111, 28, 0, 0.82, 'triangle', 0.66);
+      this.tone(252, 47, 0.035, 0.62, 'square', 0.21);
+      for (const time of [0.30, 0.51, 0.76]) this.burst(time, 0.18, 3500, 0.25);
     } else if (name === 'gear') {
       this.tone(175, 84, 0, 0.16, 'square', 0.08);
     } else if (name === 'fuel') {

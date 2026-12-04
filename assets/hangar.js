@@ -144,39 +144,148 @@ function drawShip(ctx, x, y, angle, active, time) {
   ctx.restore();
 }
 
+function glow(ctx, x, y, radius, hot, warm) {
+  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  gradient.addColorStop(0, hot);
+  gradient.addColorStop(0.32, warm);
+  gradient.addColorStop(1, '#ff462a00');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+}
+
+function crashExplosion(ctx, x, y, elapsed) {
+  const seconds = elapsed / 1000;
+  if (seconds < 0 || seconds > 3.7) return;
+  ctx.save();
+  for (let i = 0; i < 12; i++) {
+    const t = Math.max(0, seconds - i * 0.035);
+    const rise = (30 + (i % 5) * 16) * t;
+    const drift = Math.sin(i * 7.8) * (34 + 40 * t);
+    const radius = 22 + i * 2 + t * 23;
+    ctx.globalAlpha = Math.max(0, 0.54 - t * 0.15);
+    glow(ctx, x + drift, y - rise, radius, '#5f415e', '#392f51cc');
+  }
+  if (seconds < 0.85) {
+    ctx.globalAlpha = (1 - seconds / 0.85) * 0.94;
+    glow(ctx, x, y, 55 + 135 * seconds, '#fff7c8', '#ff7c36');
+  }
+  if (seconds < 0.95) {
+    ctx.strokeStyle = '#ffd79d';
+    ctx.globalAlpha = (1 - seconds / 0.95) * 0.8;
+    ctx.lineWidth = 4 - seconds * 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 12 + seconds * 218, 7 + seconds * 89, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 72; i++) {
+    const angle = i * 2.39996;
+    const speed = 80 + ((i * 73) % 220);
+    const dx = Math.cos(angle) * speed;
+    const dy = -Math.abs(Math.sin(angle) * speed) - 30;
+    const burn = 0.65 + (i % 7) * 0.23;
+    const trail = Math.max(0, seconds - 0.072);
+    const py = y + dy * seconds + 117 * seconds * seconds;
+    if (seconds > burn || py > DECK) continue;
+    const px = x + dx * seconds;
+    ctx.globalAlpha = 1 - seconds / burn;
+    ctx.strokeStyle = ['#fff1ad', '#ff793e', '#f25351'][i % 3];
+    ctx.lineWidth = 1.3 + (i % 4);
+    ctx.beginPath();
+    ctx.moveTo(x + dx * trail, y + dy * trail + 117 * trail * trail);
+    ctx.lineTo(px, py);
+    ctx.stroke();
+    if (i % 5 === 0) {
+      ctx.fillStyle = '#e8bead';
+      ctx.fillRect(px, py, 5 + i % 3, 4);
+    }
+  }
+  ctx.restore();
+}
+
+function touchdownDust(ctx, x, y, elapsed) {
+  ctx.save();
+  for (const offset of [0, 540]) {
+    const seconds = (elapsed - offset) / 1000;
+    if (seconds < 0 || seconds > 0.54) continue;
+    for (let i = 0; i < 16; i++) {
+      const side = i % 2 ? -1 : 1;
+      const radius = 1.4 + (i % 3) * 0.9;
+      ctx.fillStyle = i % 4 ? '#b4b6c4' : '#fff2b3';
+      ctx.globalAlpha = (1 - seconds / 0.54) * (offset ? 0.55 : 0.82);
+      ctx.beginPath();
+      ctx.arc(x + side * (15 + (28 + i * 6) * seconds),
+        y - (13 + i * 3) * seconds + 38 * seconds * seconds, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function fireworks(ctx, elapsed) {
+  const colors = ['#d8fa8e', '#f8acfa', '#8eddfc', '#ffc681', '#f989ad'];
+  const bursts = [[160, 183, 0], [778, 198, .29], [312, 118, .61], [650, 105, 1.05], [474, 202, 1.4]];
+  ctx.save();
+  ctx.lineCap = 'round';
+  bursts.forEach(([x, y, delay], index) => {
+    const t = elapsed / 1000 - delay;
+    if (t < 0 || t > 1.8) return;
+    ctx.fillStyle = colors[index];
+    ctx.strokeStyle = colors[index];
+    if (t < 0.42) {
+      const position = 460 + (y - 460) * t / 0.42;
+      ctx.globalAlpha = 0.75;
+      ctx.fillRect(x, position, 4, 23);
+      return;
+    }
+    const age = t - 0.42;
+    const distance = 7 + 106 * (1 - Math.exp(-age * 3));
+    ctx.globalAlpha = Math.max(0, 1 - age / 1.38);
+    for (let i = 0; i < 33; i++) {
+      const angle = i * 2.39996;
+      const radius = distance * (0.4 + (i % 7) * 0.12);
+      const dx = Math.cos(angle) * radius;
+      const dy = Math.sin(angle) * radius;
+      const fall = 36 * age * age;
+      ctx.lineWidth = 1 + i % 3;
+      ctx.beginPath();
+      ctx.moveTo(x + dx * 0.85, y + dy * 0.85 + fall - 4);
+      ctx.lineTo(x + dx, y + dy + fall);
+      ctx.stroke();
+    }
+  });
+  ctx.restore();
+}
+
 export function hangar(canvas) {
   const ctx = canvas.getContext('2d');
   const scenery = document.createElement('canvas');
   scenery.width = W;
   scenery.height = H;
   paintBackground(scenery.getContext('2d'));
-  const parked = { x: 385, y: 122, vx: 0, vy: 0, angle: 10, spin: 0 };
+  const parked = { x: 385, y: 169, vx: 0, vy: 0, angle: 10, spin: 0 };
   const idle = {};
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-  return (room, age, time) => {
+  return (room, age, phaseAge, time) => {
     const flight = room?.flight ?? parked;
     const flying = room?.phase === 'flying';
+    const touchdown = room?.phase === 'touchdown';
     const pad = room?.pad ?? 600;
-    const motion = flying ? Math.min(age / 1000, 0.08) : 0;
+    const motion = flying || touchdown ? Math.min(age / 1000, 0.08) : 0;
     const x = flight.x + flight.vx * motion;
-    const y = Math.min(451, flight.y + flight.vy * motion);
+    const y = Math.min(451, flight.y + flight.vy * motion) - 11;
     const active = flying ? room.active : idle;
     ctx.drawImage(scenery, 0, 0);
     const moving = active.pad || active.pad_left !== active.pad_right;
     drawPad(ctx, pad, room?.pad_dir ?? -1, Math.abs(x - pad) <= 46, moving, time);
     if (room?.phase === 'crashed') {
-      const fade = Math.max(0, 1 - age / 900);
-      for (let i = 0; i < 13; i++) {
-        const direction = i * 2.4;
-        const distance = 12 + (1 - fade) * (22 + i * 4);
-        ctx.fillStyle = i % 2 ? '#ffd798' : '#ff7668';
-        ctx.globalAlpha = fade;
-        ctx.fillRect(x + Math.cos(direction) * distance, y + Math.sin(direction) * distance, 5, 5);
-      }
-      ctx.globalAlpha = 1;
+      if (!reducedMotion.matches) crashExplosion(ctx, x, y, phaseAge);
     } else {
-      const shipControls = room?.phase === 'landed' && room.mode === 'crew' ? { gear: 1 } : active;
-      drawShip(ctx, x, y, flight.angle + flight.spin * motion, shipControls, time);
+      if (touchdown && !reducedMotion.matches) touchdownDust(ctx, x, 464, phaseAge);
+      if (room?.phase === 'landed' && !reducedMotion.matches) fireworks(ctx, phaseAge);
+      const gearDown = touchdown || room?.phase === 'landed' || (flying && room.mode === 'quick' && y > 390);
+      drawShip(ctx, x, y, flight.angle + (flying ? flight.spin * motion : 0),
+        gearDown ? { ...active, gear: 1 } : active, time);
     }
   };
 }

@@ -29,20 +29,25 @@ function controlsAre(room, value) {
   return Object.keys(room.owners).every((control) => room.active[control] === value);
 }
 
-async function join(code, mode = "quick") {
-  const player = { socket: new WebSocket(`ws://127.0.0.1:${port}/ws`), buttons: {}, receivedCodes: new Set() };
+async function join(code, mode = 'quick', name) {
+  const player = { socket: new WebSocket(`ws://127.0.0.1:${port}/ws`), buttons: {}, receivedCodes: new Set(), countdown: [] };
   clients.push(player);
   player.socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data);
     if (message.type === 'welcome') player.id = message.id;
     if (message.type === 'room') {
       player.receivedCodes.add(message.code);
-      if (!player.room || message.seq > player.room.seq) player.room = message;
+      if (!player.room || message.seq > player.room.seq) {
+        if (message.phase === 'countdown' && message.countdown !== player.countdown.at(-1)) {
+          player.countdown.push(message.countdown);
+        }
+        player.room = message;
+      }
     }
     if (message.type === 'room_error') player.error = message.message;
   });
   await until(() => player.id, 'WebSocket welcome');
-  player.socket.send(JSON.stringify(code ? { kind: 'join', code } : { kind: 'create', mode }));
+  player.socket.send(JSON.stringify(code ? { kind: 'join', code } : { kind: 'create', mode, name }));
   await until(() => {
     if (player.error) throw new Error(player.error);
     return player.room;
@@ -63,9 +68,11 @@ function leave(player) {
 
 async function launch(player) {
   const next = player.room.round + 1;
+  player.countdown = [];
   player.launch = true;
-  await until(() => player.room.phase === 'flying' && player.room.round === next, 'next flight');
+  await until(() => player.room.phase === 'flying' && player.room.round === next, 'next flight', 5000);
   player.launch = false;
+  assert.deepEqual(player.countdown, [3, 2, 1], 'the leader starts a shared three-second countdown');
 }
 
 try {
@@ -82,16 +89,21 @@ try {
   assert.match(await (await fetch(base)).text(), /<title>Moon Garage<\/title>/);
   assert.ok((await fetch(`${base}/garage.js`)).ok);
 
-  const first = await join();
+  const first = await join(undefined, 'quick', 'Lunar Mechanics');
   await until(() => first.room.crew[0] === first.id, 'solo seat');
   const other = await join();
   await until(() => other.room.crew[0] === other.id, 'second room seat');
   const otherWing = await join(other.room.code);
   await until(() => other.room.crew[1] === otherWing.id, 'wingmate in the second room');
   assert.notEqual(first.room.code, other.room.code);
+  assert.equal(otherWing.room.leader, other.id);
+  otherWing.launch = true;
+  await delay(500);
+  assert.equal(other.room.phase, 'ready', 'non-leader cannot start the flight');
+  otherWing.launch = false;
   await Promise.all([launch(first), launch(other)]);
   otherWing.buttons = { right: true };
-  await until(() => other.room.active.right === 1 && other.room.flight.y > 123, 'second room flight');
+  await until(() => other.room.active.right === 1 && other.room.flight.x > 386, 'second room flight');
   assert.equal(first.room.active.right, 0);
   assert.equal(first.room.crew.includes(other.id), false);
   assert.equal(other.room.crew.includes(first.id), false);
@@ -100,6 +112,7 @@ try {
   assert.deepEqual([...otherWing.receivedCodes], [other.room.code]);
   console.log('PASS independent room codes, rosters, input, and simultaneous flights');
   leave(other);
+  await until(() => otherWing.room.leader === otherWing.id, 'leader handoff on disconnect');
   leave(otherWing);
   first.buttons = { left: true, right: true, brake: true, pad: true };
   await until(() => controlsAre(first.room, 1), 'all solo controls');
@@ -139,24 +152,32 @@ try {
   leave(fourth);
   leave(spectator);
   await until(() => first.room.crew.length === 2, 'return to two players');
-  await until(() => first.room.phase === 'crashed', 'shared crash', 10000);
+  await until(() => first.room.phase === 'crashed', 'shared crash', 17000);
   await until(() => second.room.phase === 'crashed', 'crash seen by second player');
 
   assert.deepEqual(first.room.crew.slice(0, 2), [second.id, first.id], 'jobs rotate after a round');
+  assert.equal(first.room.leader, first.id, 'flight control rotation does not transfer room leadership');
+  assert.equal(first.room.result, null, 'a crash has no score');
   await launch(first);
   first.buttons = { pad: true };
   await until(() => first.room.pad <= 487, 'ground crew positions pad');
   first.buttons = {};
-  await until(() => second.room.flight.y >= 301, 'approach to the pad');
+  await until(() => second.room.flight.y >= 395, 'approach to the pad', 14000);
   second.buttons = { brake: true };
-  await until(() => first.room.phase !== 'flying', 'touchdown', 13000);
-  assert.equal(first.room.phase, 'landed', first.room.reason);
+  await until(() => first.room.phase === 'touchdown' || first.room.phase === 'crashed', 'touchdown', 15000);
+  assert.equal(first.room.phase, 'touchdown', first.room.reason);
+  assert.ok(first.room.clock - first.room.start_at >= 8000, 'longer descent before touchdown');
+  await until(() => first.room.phase === 'touchdown' && first.room.flight.y < 449, 'visible gear bounce');
   await until(() => second.room.phase === 'landed', 'landing seen by second player');
+  const quickScore = second.room.result.score;
+  assert.ok(quickScore >= 500 && quickScore <= 1000);
+  const afterQuick = await (await fetch(`${base}/scores`)).json();
+  assert.deepEqual(afterQuick, { quick: [{ name: 'Lunar Mechanics', players: 2, score: quickScore }], crew: [] });
   console.log('PASS solo, two-, three- and four-player controls, spectating, reassigning, crash and co-op landing');
   leave(first);
   leave(second);
 
-  const captain = await join(undefined, 'crew');
+  const captain = await join(undefined, 'crew', 'Night Shift');
   assert.equal(captain.room.mode, 'crew');
   assert.equal(captain.room.capacity, 8);
   await until(() => Object.values(captain.room.owners).length === 8, 'full-crew controls in solo');
@@ -195,12 +216,12 @@ try {
     press('pad_left');
     await until(() => captain.room.pad <= 487, 'crew moves pad left');
     release('pad_left');
-    await until(() => captain.room.flight.y >= 301, 'full crew approaches the pad');
+    await until(() => captain.room.flight.y >= 395, 'full crew approaches the pad', 14000);
     press('brake');
   }
 
   await approach();
-  await until(() => captain.room.phase === 'crashed', 'attempt without landing gear', 14000);
+  await until(() => captain.room.phase === 'crashed', 'attempt without landing gear', 15000);
   assert.equal(captain.room.reason, 'The landing gear was up.');
   for (const player of fullCrew) player.buttons = {};
   assert.deepEqual(captain.room.crew, [...fullCrew.slice(1), captain].map((player) => player.id));
@@ -208,9 +229,17 @@ try {
   await launch(captain);
   await approach();
   press('gear');
-  await until(() => captain.room.phase !== 'flying', 'full-crew touchdown', 14000);
+  await until(() => captain.room.phase === 'landed' || captain.room.phase === 'crashed', 'full-crew touchdown', 15000);
   assert.equal(captain.room.phase, 'landed', captain.room.reason);
   await until(() => visitor.room.phase === 'landed', 'landing seen by ninth player');
+  const crewScore = visitor.room.result.score;
+  assert.ok(crewScore >= 500 && crewScore <= 1000);
+  const finalScores = await (await fetch(`${base}/scores`)).json();
+  assert.deepEqual(finalScores, {
+    quick: afterQuick.quick,
+    crew: [{ name: 'Night Shift', players: 8, score: crewScore }],
+  });
+  console.log('PASS leader-only starts and handoff, countdown, longer descent, gear bounce, and scores');
   console.log('PASS 1–8 balanced seats, eight simultaneous controls, directional pad, gear check, and full-crew landing');
 
 } finally {

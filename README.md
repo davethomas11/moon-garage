@@ -1,7 +1,7 @@
 # Moon Garage
 
 One battered ship, one moving landing pad, and up to eight people in the
-cockpit. Land within 75 seconds. Align with the pad, level the ship, and
+cockpit. Land within 90 seconds of launch. Align with the pad, level the ship, and
 slow down before touchdown. If you crash, launch another flight.
 
 ## Play locally
@@ -15,7 +15,9 @@ vectrune moon_garage.rune
 Open http://127.0.0.1:3000/, choose a mode, and create a room. Share the invite
 link or its eight-character code. Each room has its own crew and flight. For a
 local network game, add `--host 0.0.0.0` and share the URL using the host
-computer's LAN address.
+computer's LAN address. The room leader starts each flight with a shared
+three-second countdown. Control rotation keeps the same leader. If the
+leader leaves, the next occupied seat takes over.
 
 | Hold | Quick Flight (1–4) | Full Crew (1–8) |
 | --- | --- | --- |
@@ -42,6 +44,23 @@ Use **Enable sound** to hear the game while spectating. Launching the flight
 or using your first control also enables audio. Sound effects are synthesized
 in the browser, with a mute toggle in the header.
 
+## Landing scores
+
+A successful landing earns 500 base points. The approach can earn up to
+500 more, split as follows.
+
+| Bonus | Maximum |
+| --- | ---: |
+| Fuel remaining | 200 |
+| Low descent speed | 120 |
+| Centered over the pad | 70 |
+| Low sideways speed | 60 |
+| Level ship | 50 |
+
+Each bonus decreases as its reading approaches the landing limit. The title
+screen ranks successful landings separately for Quick Flight and Full Crew.
+Crashes score zero. The leaderboard lasts for the life of the Vectrune process.
+
 ## Smoke test
 
 With Node.js 22 or newer and Vectrune installed, run from the repo root:
@@ -52,7 +71,8 @@ node scripts/smoke.mjs
 
 Set `VECTRUNE_BIN` to test a specific executable. The test starts its own
 server, tests simultaneous flights in separate rooms, and lands in both Quick
-Flight and Full Crew. It also checks reassignments and spectators.
+Flight and Full Crew. It also checks leader permissions and handoff, the
+countdown, touchdown bounce, score reporting, reassignments, and spectators.
 
 ## Host behind a reverse proxy
 
@@ -71,6 +91,7 @@ Use an HTTPS entry point and preserve WebSocket upgrades. If the public path
 is `/team/dev/moon-garage/`, redirect the bare path to the trailing-slash form
 and strip the prefix when proxying. The page and assets resolve relative to
 that path, and `/team/dev/moon-garage/ws` reaches `/ws` on the Rune process.
+Route the relative `scores` request to `/scores` on the same process.
 Use `/healthz` on the upstream process for health checks. Use the hosting
 environment's access controls to limit who can reach the game.
 
