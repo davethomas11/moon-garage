@@ -103,6 +103,7 @@ try {
   assert.ok(healthy, 'health endpoint responds');
   const page = await (await fetch(base)).text();
   assert.match(page, /<title>Moon Garage<\/title>/);
+  assert.match(page, /No persistent storage is attached\. Scores reset when the server restarts\./);
   assert.match(page, /href="https:\/\/vectrune\.com\/"[^>]*>Built with Vectrune<\/a>/);
   assert.ok((await fetch(`${base}/garage.js`)).ok);
 

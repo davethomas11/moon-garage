@@ -105,6 +105,7 @@ a.utility { text-decoration: none; }
 .crew-name { display: block; margin: 12px 0 4px; color: var(--muted); font-size: .8rem; }
 .crew-name small { margin-left: 4px; color: #949bb3; }
 .scoreboard .score-intro { color: var(--muted); font-size: .85rem; margin-bottom: 14px; }
+.score-storage { color: var(--muted); font-size: .75rem; margin-top: 12px; }
 .board-switch { display: flex; gap: 4px; padding: 4px; margin-bottom: 9px; border-radius: 8px; border: 1px solid var(--line); background: #141a2d; }
 .board-switch button { flex: 1; border: 0; border-radius: 5px; background: transparent; padding: 8px 6px; color: #cad3eb; font-size: .82rem; font-weight: 650; }
 .board-switch button[aria-pressed="true"] { color: #182019; background: var(--accent); }
