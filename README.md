@@ -135,6 +135,12 @@ Route the relative `scores` request to `/scores` on the same process.
 Use `/healthz` on the upstream process for health checks. Use the hosting
 environment's access controls to limit who can reach the game.
 
+The title page and room invites include Open Graph metadata for chat previews.
+When packaging for a hosted URL, set the canonical URL and `og:url` in
+`assets/index.html` to the HTTPS game root, including its trailing slash, and
+set `og:image` to the HTTPS URL for `share-card.jpg` under that root.
+The preview service needs access to both the page and image.
+
 ## License
 
 The [Vectrune Games Source-Available License](LICENSE.txt) applies to this

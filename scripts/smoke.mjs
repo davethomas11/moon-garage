@@ -106,6 +106,13 @@ try {
   assert.match(page, /No persistent storage is attached\. Scores reset when the server restarts\./);
   assert.match(page, /href="https:\/\/vectrune\.com\/"[^>]*>Built with Vectrune<\/a>/);
   assert.ok((await fetch(`${base}/garage.js`)).ok);
+  const invitePage = await (await fetch(`${base}/?room=012345ab`)).text();
+  assert.match(invitePage, /property="og:title" content="Moon Garage · Co-op Lunar Lander"/);
+  const previewImage = invitePage.match(/property="og:image" content="([^"]+)"/);
+  assert.ok(previewImage, 'the initial invite HTML includes a share image');
+  const preview = await fetch(new URL(previewImage[1], base));
+  assert.ok(preview.ok, 'the share image is served');
+  assert.match(preview.headers.get('content-type'), /^image\/jpeg\b/);
 
   const first = await join(undefined, 'quick', 'Lunar Mechanics');
   await until(() => first.room.crew[0] === first.id, 'solo seat');
